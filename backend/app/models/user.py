@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import Enum
 
 from sqlalchemy import Boolean, DateTime, Enum as SQLEnum, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
 
@@ -51,3 +51,15 @@ class User(Base):
         default=datetime.utcnow,
         nullable=False,
     )
+
+    sessions = relationship(
+        "Session",
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+
+    addresses = relationship(
+    "Address",
+    back_populates="user",
+    cascade="all, delete-orphan",
+)
