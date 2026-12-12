@@ -1,13 +1,18 @@
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from app.api.deps import DB, OptionalUser
+from app.core.rate_limit import rate_limit
 from app.services.voice import VoiceContext, process_command
 
-router = APIRouter(prefix="/voice", tags=["voice"])
+router = APIRouter(
+    prefix="/voice",
+    tags=["voice"],
+    dependencies=[Depends(rate_limit("voice", "voice_rate_limit"))],
+)
 
 MAX_UPLOAD = 5 * 1024 * 1024
 

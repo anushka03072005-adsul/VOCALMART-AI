@@ -1,3 +1,5 @@
+# Infrastructure only:   docker compose up -d
+# Full stack:            docker compose --profile app up -d --build
 services:
   postgres:
     image: pgvector/pgvector:pg16-trixie
@@ -11,6 +13,11 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vocamart -d vocamart"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   redis:
     image: redis:7
@@ -20,7 +27,70 @@ services:
       - "6379:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    profiles: ["app"]
+    build: ./backend
+    environment: &backend-env
+      DATABASE_URL: postgresql+psycopg://vocamart:vocamart_dev_password@postgres:5432/vocamart
+      REDIS_URL: redis://redis:6379/0
+      CORS_ORIGINS: http://localhost:3000
+    env_file:
+      - path: ./backend/.env
+        required: false
+    ports:
+      - "8000:8000"
+    volumes:
+      - hf_cache:/app/.cache/huggingface
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  worker:
+    profiles: ["app"]
+    build: ./backend
+    command: celery -A app.worker worker --loglevel=info --concurrency=2
+    environment: *backend-env
+    env_file:
+      - path: ./backend/.env
+        required: false
+    volumes:
+      - hf_cache:/app/.cache/huggingface
+    depends_on:
+      backend: { condition: service_healthy }
+
+  beat:
+    profiles: ["app"]
+    build: ./backend
+    command: celery -A app.worker beat --loglevel=info --schedule /tmp/celerybeat-schedule
+    environment: *backend-env
+    depends_on:
+      backend: { condition: service_healthy }
+
+  web:
+    profiles: ["app"]
+    build:
+      context: ./apps/web
+      args:
+        BACKEND_URL: http://backend:8000
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend: { condition: service_healthy }
 
 volumes:
   postgres_data:
   redis_data:
+  hf_cache:

@@ -13,3 +13,4 @@ razorpay==2.0.1
 cloudinary==1.48.0
 pgvector==0.5.1
 httpx==0.29.0
+sentry-sdk[fastapi]==3.1.0

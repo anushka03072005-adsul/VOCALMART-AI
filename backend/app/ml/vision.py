@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from app.core.config import settings
+from app.ml.errors import ImageError  # noqa: F401  (re-exported)
 
 # Reference colours (RGB) for naming dominant colours.
 NAMED_COLORS: dict[str, tuple[int, int, int]] = {
@@ -14,10 +15,6 @@ NAMED_COLORS: dict[str, tuple[int, int, int]] = {
     "yellow": (240, 210, 40), "orange": (240, 130, 30), "pink": (240, 140, 180), "purple": (120, 50, 160),
     "brown": (120, 75, 40), "beige": (220, 200, 160), "silver": (190, 190, 195), "gold": (210, 170, 60),
 }
-
-
-class ImageError(ValueError):
-    pass
 
 
 @dataclass

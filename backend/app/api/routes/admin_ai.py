@@ -6,9 +6,9 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import DB, AdminUser
 from app.db.database import SessionLocal
-from app.ml.vision import ImageError
+from app.ml.errors import ImageError
 from app.models import Category
-from app.services import images, product_ai
+from app.services import images
 
 router = APIRouter(prefix="/admin/ai", tags=["admin-ai"])
 
@@ -37,6 +37,8 @@ async def predict_attributes(
     category = db.get(Category, category_id)
     if category is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Category not found")
+    from app.services import product_ai  # loads OpenCV / CLIP only when used
+
     content = await file.read()
     try:
         images.validate_image(content, file.content_type)
@@ -56,6 +58,8 @@ async def generate_description(payload: DescriptionRequest, _: AdminUser, db: DB
     category = db.get(Category, payload.category_id)
     if category is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Category not found")
+    from app.services import product_ai
+
     return await run_in_threadpool(
         product_ai.generate_description, payload.name, category.name, payload.attributes, payload.notes
     )
@@ -74,5 +78,10 @@ def _reindex(force: bool) -> None:
 @router.post("/reindex", status_code=status.HTTP_202_ACCEPTED)
 def reindex_embeddings(_: AdminUser, background: BackgroundTasks, force: bool = False):
     """Rebuild semantic search embeddings for all products."""
+    from app.tasks import enqueue, reindex_embeddings
+
+    if enqueue(reindex_embeddings, force):
+        return {"status": "queued"}
+    # No worker available: run it in this process after the response.
     background.add_task(_reindex, force)
     return {"status": "scheduled"}

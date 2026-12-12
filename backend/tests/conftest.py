@@ -6,12 +6,24 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
+from app.core import rate_limit
 from app.core.config import settings
 from app.db.database import Base
 from app.db.session import get_db
 from app.main import app
 from app.models import User, UserRole
 from app.services.auth import create_session, register_user
+
+# Never queue Celery jobs from tests, and keep rate limits in memory.
+settings.enqueue_tasks = False
+rate_limit.set_store(rate_limit.memory_store)
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    rate_limit.memory_store.clear()
+    yield
+
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",

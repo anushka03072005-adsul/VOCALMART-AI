@@ -331,4 +331,7 @@ def update_order_status(order_number: str, payload: OrderStatusUpdate, _: AdminU
 
 
 def _enqueue_embedding(product_id: int) -> None:
-    """Refresh the product's search embedding in the background (wired up in a later phase)."""
+    """Refresh the product's semantic search embedding on the Celery worker."""
+    from app.tasks import enqueue, index_product_embedding
+
+    enqueue(index_product_embedding, product_id)

@@ -11,6 +11,18 @@ class Settings(BaseSettings):
     )
     redis_url: str = "redis://localhost:6379/0"
 
+    # Background jobs: set false to skip queueing (e.g. tests, or no worker running).
+    enqueue_tasks: bool = True
+
+    # Rate limiting (requests per window, per client IP)
+    rate_limit_enabled: bool = True
+    auth_rate_limit: int = 10  # login/register attempts per minute
+    voice_rate_limit: int = 30  # voice commands per minute
+
+    # Monitoring
+    log_level: str = "INFO"
+    sentry_dsn: str | None = None
+
     # Comma-separated list of allowed browser origins.
     cors_origins: str = "http://localhost:3000"
 
@@ -51,6 +63,21 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower() == "production"
+
+    def production_problems(self) -> list[str]:
+        """Settings that are unsafe outside development."""
+        problems = []
+        if not self.session_cookie_secure:
+            problems.append("SESSION_COOKIE_SECURE must be true (HTTPS only cookies)")
+        if "vocamart_dev_password" in self.database_url:
+            problems.append("DATABASE_URL uses the development password")
+        if any(o.startswith("http://") and "localhost" not in o for o in self.cors_origin_list):
+            problems.append("CORS_ORIGINS should use https")
+        return problems
 
     @property
     def cors_origin_list(self) -> list[str]:
