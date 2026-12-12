@@ -1,6 +1,7 @@
 """Management commands.
 
     python -m app.cli create-admin --email admin@example.com --name "Admin"
+    python -m app.cli index-embeddings [--force]
 """
 
 import argparse
@@ -40,9 +41,19 @@ def main() -> None:
     p.add_argument("--email", required=True)
     p.add_argument("--name", default="Administrator")
     p.add_argument("--password", help="Prompted for if omitted")
+    p = sub.add_parser("index-embeddings", help="Build semantic search embeddings")
+    p.add_argument("--force", action="store_true", help="Recompute even if unchanged")
     args = parser.parse_args()
     if args.command == "create-admin":
         create_admin(args.email, args.name, args.password)
+    elif args.command == "index-embeddings":
+        from app.services.semantic import index_all
+
+        db = SessionLocal()
+        try:
+            print(f"Indexed {index_all(db, force=args.force)} product(s).")
+        finally:
+            db.close()
 
 
 if __name__ == "__main__":

@@ -4,3 +4,5 @@ torch==2.15.0
 transformers==5.27.1
 librosa==1.0.1
 soundfile==0.14.0
+opencv-python-headless==5.1.0.95
+pillow==13.0.0

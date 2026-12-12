@@ -3,6 +3,7 @@ import { useId } from "react";
 import { cn } from "@/lib/utils";
 
 interface FieldProps extends React.InputHTMLAttributes<HTMLInputElement> {
+  ref?: React.Ref<HTMLInputElement>;
   label: string;
   error?: string;
   hint?: string;

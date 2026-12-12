@@ -249,7 +249,8 @@ def search_products(
     include_unpublished: bool = False,
     product_ids: list[int] | None = None,
 ) -> dict:
-    if sort not in SORTS:
+    relevance = sort == "relevance" and product_ids is not None
+    if sort not in SORTS and not relevance:
         raise CatalogError(f"Unknown sort '{sort}'. Use one of: {', '.join(SORTS)}")
     id_query = _base_query(
         db,
@@ -263,14 +264,22 @@ def search_products(
         product_ids=product_ids,
     )
     total = db.scalar(select(func.count()).select_from(id_query.subquery())) or 0
-    products = db.scalars(
-        select(Product)
-        .where(Product.id.in_(id_query.scalar_subquery()))
-        .options(*PRODUCT_LOAD)
-        .order_by(*SORTS[sort])
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-    ).all()
+    if relevance:
+        # Keep the caller's ranking (e.g. semantic similarity), then paginate.
+        matching = set(db.scalars(id_query))
+        ranked = [pid for pid in product_ids if pid in matching]
+        page_ids = ranked[(page - 1) * page_size : page * page_size]
+        by_id = {p.id: p for p in db.scalars(select(Product).where(Product.id.in_(page_ids)).options(*PRODUCT_LOAD))}
+        products = [by_id[pid] for pid in page_ids]
+    else:
+        products = db.scalars(
+            select(Product)
+            .where(Product.id.in_(id_query.scalar_subquery()))
+            .options(*PRODUCT_LOAD)
+            .order_by(*SORTS[sort])
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        ).all()
     return {
         "items": [to_list_item(p) for p in products],
         "total": total,

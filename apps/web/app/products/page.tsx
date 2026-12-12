@@ -22,6 +22,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
     max_price: one(sp.max_price) || undefined,
     in_stock: one(sp.in_stock) === "true",
     sort: one(sp.sort) || undefined,
+    semantic: one(sp.semantic) === "true",
     attr: ([] as string[]).concat(sp.attr ?? []).filter(Boolean),
   };
   const page = Math.max(1, Number(one(sp.page)) || 1);
@@ -33,6 +34,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
   if (state.max_price) params.set("max_price", state.max_price);
   if (state.in_stock) params.set("in_stock", "true");
   if (state.sort) params.set("sort", state.sort);
+  if (state.semantic) params.set("semantic", "true");
   state.attr.forEach((a) => params.append("attr", a));
 
   const query = new URLSearchParams(params);

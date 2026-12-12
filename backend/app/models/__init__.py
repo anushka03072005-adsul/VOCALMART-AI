@@ -42,3 +42,7 @@ __all__ += [
     "PaymentStatus",
     "WebhookEvent",
 ]
+
+from app.models.product_embedding import ProductEmbedding
+
+__all__ += ["ProductEmbedding"]

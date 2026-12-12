@@ -1,3 +1,4 @@
+import logging
 from decimal import Decimal
 from typing import Annotated
 
@@ -83,25 +84,49 @@ def list_products(
         list[str],
         Query(description="Attribute filter 'attribute:value', repeatable, e.g. attr=color:black"),
     ] = [],
-    sort: Annotated[str, Query(pattern="^(newest|price_asc|price_desc|name)$")] = "newest",
+    sort: Annotated[str, Query(pattern="^(newest|price_asc|price_desc|name|relevance)$")] = "newest",
+    semantic: Annotated[
+        bool, Query(description="Rank by meaning (vector search) instead of keyword matching")
+    ] = False,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ):
     try:
-        return catalog.search_products(
-            db,
-            q=q,
+        filters = dict(
             category_slug=category,
             min_price=min_price,
             max_price=max_price,
             in_stock=in_stock,
             attributes=catalog.parse_attribute_filters(attr),
-            sort=sort,
             page=page,
             page_size=page_size,
         )
+        if q and semantic:
+            return _semantic(db, q, filters)
+        result = catalog.search_products(db, q=q, sort=sort, **filters)
+        if q and result["total"] == 0:
+            # Nothing matched the words; try matching the meaning instead.
+            fallback = _semantic(db, q, filters, quiet=True)
+            if fallback and fallback["total"]:
+                return fallback
+        return result
     except catalog.CatalogError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+
+
+def _semantic(db, q: str, filters: dict, quiet: bool = False) -> dict | None:
+    from app.services.semantic import semantic_search
+
+    try:
+        ranked = semantic_search(db, q)
+    except Exception:  # model unavailable: fall back to keywords rather than failing
+        logging.getLogger(__name__).exception("Semantic search unavailable")
+        if quiet:
+            return None
+        return catalog.search_products(db, q=q, **filters)
+    return catalog.search_products(
+        db, product_ids=[pid for pid, _ in ranked], sort="relevance", **filters
+    )
 
 
 @router.get("/products/{slug}", response_model=ProductDetail)

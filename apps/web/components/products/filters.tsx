@@ -10,6 +10,7 @@ export interface FilterState {
   max_price?: string;
   in_stock?: boolean;
   sort?: string;
+  semantic?: boolean;
   attr: string[];
 }
 
@@ -34,6 +35,18 @@ export function Filters({
         Filters
       </h2>
       {state.q && <input type="hidden" name="q" value={state.q} />}
+      {state.q && (
+        <div className="flex items-start gap-2">
+          <input id="f-semantic" type="checkbox" name="semantic" value="true" defaultChecked={state.semantic}
+            className="mt-1 size-5" aria-describedby="f-semantic-hint" />
+          <div>
+            <label htmlFor="f-semantic">Search by meaning</label>
+            <p id="f-semantic-hint" className="text-sm text-muted-foreground">
+              Finds related products even when they don’t use your exact words.
+            </p>
+          </div>
+        </div>
+      )}
 
       <div>
         <label htmlFor="f-category" className="block font-medium mb-1">

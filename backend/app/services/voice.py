@@ -174,6 +174,8 @@ def _search_url(slots: dict) -> str:
     if slots["max_price"] is not None:
         params.append(("max_price", str(int(slots["max_price"]))))
     params += [("attr", a) for a in slots["attr"]]
+    if slots.get("semantic"):
+        params.append(("semantic", "true"))
     return "/products" + (f"?{urlencode(params)}" if params else "")
 
 
@@ -205,6 +207,30 @@ def _find_product(db: Session, text: str, context: VoiceContext):
             if found:
                 return catalog.get_product(db, product_id=found[0].id)
     return None
+
+
+def _semantic_fallback(db: Session, text: str, slots: dict) -> dict | None:
+    """When no product contains the words, look for products with a similar meaning."""
+    try:
+        from app.services.semantic import semantic_search
+
+        ranked = semantic_search(db, slots["q"] or text)
+        if not ranked:
+            return None
+        page = catalog.search_products(
+            db,
+            product_ids=[pid for pid, _ in ranked],
+            sort="relevance",
+            category_slug=slots["category"],
+            min_price=slots["min_price"],
+            max_price=slots["max_price"],
+            page_size=3,
+        )
+        if page["total"]:
+            slots["semantic"] = True
+        return page
+    except Exception:
+        return None
 
 
 SIGN_IN = {"type": "navigate", "url": "/login"}
@@ -249,6 +275,8 @@ def process_command(db: Session, transcript: str, user: User | None, context: Vo
             )
         except catalog.CatalogError:
             page = {"total": 0, "items": []}
+        if page["total"] == 0 and slots["q"]:
+            page = _semantic_fallback(db, text, slots) or page
         speech = _describe_search(slots, page["total"])
         if page["items"]:
             top = ", ".join(f"{p.name} at {format_price_spoken(p.price)}" for p in page["items"])

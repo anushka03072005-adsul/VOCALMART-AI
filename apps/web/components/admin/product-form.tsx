@@ -14,6 +14,9 @@ export function ProductForm({ categories, onCreated }: { categories: Category[];
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [aiStatus, setAiStatus] = useState<string | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const flat = categories.flatMap((c) => [c, ...c.children]);
 
@@ -24,6 +27,68 @@ export function ProductForm({ categories, onCreated }: { categories: Category[];
       setAttrs({});
     });
   }, [categorySlug]);
+
+  async function suggestFromPhoto(file: File) {
+    if (!detail) {
+      setAiStatus("Choose a category first.");
+      return;
+    }
+    setAiBusy(true);
+    setAiStatus("Analysing photo…");
+    try {
+      const form = new FormData();
+      form.append("category_id", String(detail.id));
+      form.append("file", file);
+      const res = await api<{
+        predictions: Record<string, { value_slug: string; value: string; confidence: number }>;
+        warnings: string[];
+      }>("/admin/ai/predict-attributes", { form });
+      setAttrs((prev) => ({
+        ...prev,
+        ...Object.fromEntries(Object.entries(res.predictions).map(([k, v]) => [k, v.value_slug])),
+      }));
+      const found = Object.entries(res.predictions)
+        .map(([k, v]) => `${k} ${v.value} (${Math.round(v.confidence * 100)}% sure)`)
+        .join(", ");
+      setAiStatus(
+        (found ? `Suggested: ${found}. Please check them.` : "No attributes could be suggested from this photo.") +
+          (res.warnings.length ? ` Photo notes: ${res.warnings.join(" ")}` : ""),
+      );
+    } catch (err) {
+      setAiStatus(errorMessage(err));
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function draftDescription() {
+    const name = nameRef.current?.value.trim();
+    if (!detail || !name) {
+      setAiStatus("Enter a name and choose a category first.");
+      return;
+    }
+    setAiBusy(true);
+    setAiStatus("Writing a draft description…");
+    try {
+      const named = Object.fromEntries(
+        detail.attributes
+          .filter(({ attribute }) => attrs[attribute.slug])
+          .map(({ attribute }) => [
+            attribute.name,
+            attribute.values.find((v) => v.slug === attrs[attribute.slug])?.value ?? attrs[attribute.slug],
+          ]),
+      );
+      const res = await api<{ description: string }>("/admin/ai/generate-description", {
+        body: { name, category_id: detail.id, attributes: named },
+      });
+      setDescription(res.description);
+      setAiStatus("Draft description added. AI drafts can include details that aren't true, so please check and edit it.");
+    } catch (err) {
+      setAiStatus(errorMessage(err));
+    } finally {
+      setAiBusy(false);
+    }
+  }
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -73,10 +138,22 @@ export function ProductForm({ categories, onCreated }: { categories: Category[];
         </select>
       </div>
       <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="Name" name="name" required className="sm:col-span-3" />
+        <Field label="Name" name="name" required className="sm:col-span-3" ref={nameRef} />
         <Field label="Price (₹)" name="price" type="number" min={1} step="0.01" required />
         <Field label="Stock" name="stock_quantity" type="number" min={0} defaultValue={0} />
       </div>
+      <fieldset className="rounded-lg border p-3 space-y-2">
+        <legend className="px-1 font-medium">AI assistance</legend>
+        <div className="flex flex-wrap items-center gap-3">
+          <label htmlFor="np-photo" className="text-sm">Suggest attributes from a photo</label>
+          <input id="np-photo" type="file" accept="image/jpeg,image/png,image/webp" disabled={aiBusy}
+            onChange={(e) => e.target.files?.[0] && suggestFromPhoto(e.target.files[0])} className="text-sm" />
+          <Button type="button" variant="outline" size="sm" disabled={aiBusy} onClick={draftDescription}>
+            Draft description
+          </Button>
+        </div>
+        <p role="status" className="text-sm text-muted-foreground">{aiStatus}</p>
+      </fieldset>
       <div>
         <label htmlFor="np-desc" className="block font-medium">Description</label>
         <textarea id="np-desc" rows={4} value={description} onChange={(e) => setDescription(e.target.value)}
