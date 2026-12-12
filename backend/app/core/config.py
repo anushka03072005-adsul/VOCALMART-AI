@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     # Comma-separated list of allowed browser origins.
     cors_origins: str = "http://localhost:3000"
 
+    # Commerce
+    free_shipping_threshold: int = 999
+    shipping_fee: int = 49
+    currency: str = "INR"
+    # Unpaid orders are cancelled (and stock released) after this many minutes.
+    pending_order_ttl_minutes: int = 30
+
     # Auth
     session_ttl_days: int = 7
     session_cookie_name: str = "vocamart_session"

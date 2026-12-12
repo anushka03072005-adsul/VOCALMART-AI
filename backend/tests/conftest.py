@@ -84,3 +84,36 @@ def admin(db) -> tuple[User, str]:
 
 def auth_header(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture()
+def catalog_data(db):
+    from app.db.seed.catalog import (
+        seed_attribute_definitions,
+        seed_attribute_values,
+        seed_categories,
+        seed_category_attributes,
+    )
+    from app.db.seed.products import seed_product_attributes, seed_product_images, seed_products
+
+    seed_categories(db)
+    seed_attribute_definitions(db)
+    seed_category_attributes(db)
+    seed_attribute_values(db)
+    seed_products(db)
+    seed_product_attributes(db)
+    seed_product_images(db)
+    from app.models import Product
+
+    return {p.slug: p for p in db.query(Product).all()}
+
+
+ADDRESS = {
+    "label": "Home",
+    "full_name": "Test User",
+    "phone": "9999999999",
+    "address_line1": "1 MG Road",
+    "city": "Pune",
+    "state": "Maharashtra",
+    "postal_code": "411001",
+}
