@@ -4,6 +4,7 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict
 
 from app.models.order import OrderStatus
+from app.models.payment import PaymentStatus
 
 
 class CheckoutRequest(BaseModel):
@@ -21,6 +22,18 @@ class OrderItemOut(BaseModel):
     line_total: Decimal
 
 
+class PaymentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    provider: str
+    provider_order_id: str
+    provider_payment_id: str | None
+    amount: Decimal
+    status: PaymentStatus
+    failure_reason: str | None
+    created_at: datetime
+
+
 class OrderOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -35,6 +48,7 @@ class OrderOut(BaseModel):
     paid_at: datetime | None
     cancelled_at: datetime | None
     items: list[OrderItemOut]
+    payments: list[PaymentOut] = []
 
 
 class OrderStatusUpdate(BaseModel):
