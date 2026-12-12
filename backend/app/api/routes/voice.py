@@ -1,0 +1,73 @@
+from typing import Annotated
+
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field
+
+from app.api.deps import DB, OptionalUser
+from app.services.voice import VoiceContext, process_command
+
+router = APIRouter(prefix="/voice", tags=["voice"])
+
+MAX_UPLOAD = 5 * 1024 * 1024
+
+
+class VoiceAction(BaseModel):
+    type: str
+    url: str | None = None
+
+
+class VoiceResponse(BaseModel):
+    transcript: str
+    intent: str
+    confidence: float
+    speech: str
+    action: VoiceAction
+    cart_updated: bool
+
+
+class TextCommand(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+    path: str | None = None
+    product_slug: str | None = None
+
+
+def _respond(result) -> VoiceResponse:
+    return VoiceResponse(
+        transcript=result.transcript,
+        intent=result.intent,
+        confidence=result.confidence,
+        speech=result.speech,
+        action=VoiceAction(**result.action),
+        cart_updated=result.cart_updated,
+    )
+
+
+@router.post("/text", response_model=VoiceResponse)
+def text_command(payload: TextCommand, user: OptionalUser, db: DB):
+    """Run a typed command through the same pipeline as speech."""
+    ctx = VoiceContext(path=payload.path, product_slug=payload.product_slug)
+    return _respond(process_command(db, payload.text, user, ctx))
+
+
+@router.post("/command", response_model=VoiceResponse)
+async def voice_command(
+    user: OptionalUser,
+    db: DB,
+    audio: Annotated[UploadFile, File(description="WAV audio, ideally 16 kHz mono")],
+    path: Annotated[str | None, Form()] = None,
+    product_slug: Annotated[str | None, Form()] = None,
+):
+    from app.ml.asr import get_transcriber
+    from app.ml.audio import AudioError, load_audio
+
+    data = await audio.read()
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Audio file is too large")
+    try:
+        samples = await run_in_threadpool(load_audio, data)
+    except AudioError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+    transcript = await run_in_threadpool(lambda: get_transcriber().transcribe(samples))
+    ctx = VoiceContext(path=path, product_slug=product_slug)
+    return _respond(await run_in_threadpool(process_command, db, transcript, user, ctx))

@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     vision_model: str = "openai/clip-vit-base-patch32"
     description_model: str = "google/flan-t5-base"
     intent_model_path: str = "ml_artifacts/intent_classifier.pt"
+    # Load Whisper and the intent model at startup instead of on the first voice request.
+    preload_models: bool = False
 
     model_config = SettingsConfigDict(
         env_file=".env",
