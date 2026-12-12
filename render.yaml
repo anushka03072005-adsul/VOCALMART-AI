@@ -1,0 +1,59 @@
+# Render blueprint for the backend (the Next.js app deploys to Vercel).
+# Secrets marked sync: false are entered in the Render dashboard.
+services:
+  - type: web
+    name: vocamart-api
+    runtime: docker
+    rootDir: backend
+    plan: standard  # ML models need more than the free tier's memory
+    healthCheckPath: /health/ready
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+      - key: DATABASE_URL
+        sync: false  # postgresql+psycopg://... from a Postgres with the pgvector extension
+      - key: REDIS_URL
+        fromService: { type: redis, name: vocamart-redis, property: connectionString }
+      - key: CORS_ORIGINS
+        sync: false  # e.g. https://vocamart.vercel.app
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: PRELOAD_MODELS
+        value: "true"
+
+  - type: worker
+    name: vocamart-worker
+    runtime: docker
+    rootDir: backend
+    plan: standard
+    dockerCommand: celery -A app.worker worker --loglevel=info --concurrency=1 -B
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        fromService: { type: redis, name: vocamart-redis, property: connectionString }
+
+  - type: redis
+    name: vocamart-redis
+    plan: starter
+    ipAllowList: []

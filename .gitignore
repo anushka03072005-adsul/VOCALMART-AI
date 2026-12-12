@@ -39,3 +39,5 @@ Thumbs.db
 
 # Local data
 data/local/
+# Trained models (rebuilt with python -m app.ml.intent.train)
+backend/ml_artifacts/
