@@ -13,7 +13,7 @@ import { useCart } from "@/components/providers/cart";
 import { useRequireAuth } from "@/hooks/use-require-auth";
 import { api, errorMessage } from "@/lib/api";
 import { formatPrice, spokenPrice } from "@/lib/format";
-import type { Address, Order } from "@/lib/types";
+import type { Address, Order, PaymentMethod } from "@/lib/types";
 
 export default function CheckoutPage() {
   const { ready } = useRequireAuth();
@@ -26,6 +26,7 @@ export default function CheckoutPage() {
   const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [method, setMethod] = useState<PaymentMethod>("COD");
   const orderHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -74,9 +75,14 @@ export default function CheckoutPage() {
     setBusy(true);
     setError(null);
     try {
-      const placed = await api<Order>("/orders/checkout", { body: { address_id: selected } });
-      setOrder(placed);
+      const placed = await api<Order>("/orders/checkout", { body: { address_id: selected, payment_method: method } });
       await refresh();
+      if (placed.payment_method === "COD") {
+        announce(`Order placed. Pay ${spokenPrice(placed.total)} in cash when it arrives.`);
+        router.push(`/orders/${placed.order_number}`);
+        return;
+      }
+      setOrder(placed);
       announce(`Order ${placed.order_number} placed. Total ${spokenPrice(placed.total)}. Next, complete payment.`);
       requestAnimationFrame(() => orderHeading.current?.focus());
     } catch (err) {
@@ -90,16 +96,17 @@ export default function CheckoutPage() {
   return (
     <div className="grid gap-8 md:grid-cols-[1fr_20rem]">
       <div className="space-y-6">
-        <h1 className="text-2xl font-bold">Checkout</h1>
+        <h1 className="text-4xl font-extrabold">Checkout</h1>
+        <p className="text-lg text-muted-foreground">Prefer to talk? Say “checkout” and I’ll walk you through it.</p>
         <FormError message={error} />
         <section aria-labelledby="address-heading" className="space-y-4">
-          <h2 id="address-heading" className="text-lg font-semibold">Delivery address</h2>
+          <h2 id="address-heading" className="text-2xl font-extrabold">1. Delivery address</h2>
           {addresses.length > 0 && (
             <fieldset>
               <legend className="sr-only">Choose a delivery address</legend>
               <ul className="space-y-2">
                 {addresses.map((a) => (
-                  <li key={a.id} className="flex gap-3 rounded-lg border p-3">
+                  <li key={a.id} className="flex gap-3 rounded-xl border-2 border-ink bg-card p-4">
                     <input type="radio" id={`addr-${a.id}`} name="address" className="mt-1 size-5"
                       checked={selected === a.id} onChange={() => setSelected(a.id)} />
                     <label htmlFor={`addr-${a.id}`}>
@@ -125,9 +132,35 @@ export default function CheckoutPage() {
             <Button variant="outline" onClick={() => setAdding(true)}>Add a new address</Button>
           )}
         </section>
+        <section aria-labelledby="payment-heading" className="space-y-4">
+          <h2 id="payment-heading" className="text-2xl font-extrabold">2. Payment</h2>
+          <fieldset>
+            <legend className="sr-only">Choose how to pay</legend>
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {([
+                ["COD", "Cash on delivery", "Pay when it arrives. Works fully by voice."],
+                ["ONLINE", "Pay online", "UPI, cards or net banking through Razorpay."],
+              ] as const).map(([value, label, hint]) => (
+                <li key={value}>
+                  <label
+                    htmlFor={`pay-${value}`}
+                    className="flex h-full cursor-pointer gap-3 rounded-xl border-2 border-ink bg-card p-4 has-checked:bg-marigold"
+                  >
+                    <input type="radio" id={`pay-${value}`} name="payment" className="mt-1 size-5 accent-ink"
+                      checked={method === value} onChange={() => setMethod(value)} />
+                    <span>
+                      <span className="block font-bold">{label}</span>
+                      <span className="block text-sm">{hint}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        </section>
       </div>
-      <section aria-labelledby="checkout-summary" className="rounded-xl border p-4 space-y-3 h-fit">
-        <h2 id="checkout-summary" className="text-lg font-semibold">Order summary</h2>
+      <section aria-labelledby="checkout-summary" className="sticker p-5 space-y-3 h-fit">
+        <h2 id="checkout-summary" className="text-2xl font-extrabold">Summary</h2>
         <ul className="space-y-1 text-sm">
           {cart.items.map((i) => (
             <li key={i.product.id} className="flex justify-between gap-2">
@@ -142,7 +175,7 @@ export default function CheckoutPage() {
           <div className="flex justify-between font-semibold text-lg"><dt>Total</dt><dd>{formatPrice(cart.total)}</dd></div>
         </dl>
         <Button size="lg" className="w-full" onClick={placeOrder} disabled={busy || adding}>
-          {busy ? "Placing order…" : "Place order"}
+          {busy ? "Placing order…" : method === "COD" ? "Place order, pay on delivery" : "Place order and pay"}
         </Button>
       </section>
     </div>

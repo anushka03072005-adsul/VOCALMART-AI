@@ -65,14 +65,7 @@ def text_command(payload: TextCommand, user: OptionalUser, db: DB):
     return _respond(process_command(db, payload.text, user, ctx))
 
 
-@router.post("/command", response_model=VoiceResponse)
-async def voice_command(
-    user: OptionalUser,
-    db: DB,
-    audio: Annotated[UploadFile, File(description="WAV audio, ideally 16 kHz mono")],
-    path: Annotated[str | None, Form()] = None,
-    product_slug: Annotated[str | None, Form()] = None,
-):
+async def _transcribe(audio: UploadFile) -> str:
     from app.ml.asr import get_transcriber
     from app.ml.audio import AudioError, load_audio
 
@@ -83,6 +76,28 @@ async def voice_command(
         samples = await run_in_threadpool(load_audio, data)
     except AudioError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
-    transcript = await run_in_threadpool(lambda: get_transcriber().transcribe(samples))
+    return await run_in_threadpool(lambda: get_transcriber().transcribe(samples))
+
+
+class Transcript(BaseModel):
+    transcript: str
+
+
+@router.post("/transcribe", response_model=Transcript)
+async def transcribe(audio: Annotated[UploadFile, File(description="WAV audio, ideally 16 kHz mono")]):
+    """Speech to text only. The browser assistant uses this when it has no built-in
+    recognition, and decides what the words mean itself (it holds the conversation)."""
+    return Transcript(transcript=await _transcribe(audio))
+
+
+@router.post("/command", response_model=VoiceResponse)
+async def voice_command(
+    user: OptionalUser,
+    db: DB,
+    audio: Annotated[UploadFile, File(description="WAV audio, ideally 16 kHz mono")],
+    path: Annotated[str | None, Form()] = None,
+    product_slug: Annotated[str | None, Form()] = None,
+):
+    transcript = await _transcribe(audio)
     ctx = VoiceContext(path=path, product_slug=product_slug)
     return _respond(await run_in_threadpool(process_command, db, transcript, user, ctx))

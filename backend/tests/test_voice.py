@@ -148,3 +148,17 @@ def test_audio_command_endpoint(client, catalog_data, monkeypatch):
 
     r = client.post("/api/voice/command", files={"audio": ("x.wav", wav_bytes(silent=True), "audio/wav")})
     assert r.status_code == 400
+
+
+def test_transcribe_endpoint_returns_words_only(client, monkeypatch):
+    class FakeTranscriber:
+        def transcribe(self, audio):
+            return "number two"
+
+    monkeypatch.setattr(asr, "get_transcriber", lambda: FakeTranscriber())
+    r = client.post("/api/voice/transcribe", files={"audio": ("s.wav", wav_bytes(), "audio/wav")})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"transcript": "number two"}
+
+    r = client.post("/api/voice/transcribe", files={"audio": ("s.wav", wav_bytes(silent=True), "audio/wav")})
+    assert r.status_code == 400

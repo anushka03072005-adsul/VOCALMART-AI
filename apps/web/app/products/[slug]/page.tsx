@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 
 import { ListenButton } from "@/components/a11y/listen-button";
 import { AddToCart } from "@/components/products/add-to-cart";
+import { SayChip } from "@/components/voice/say-chip";
 import { formatPrice } from "@/lib/format";
 import { serverGet } from "@/lib/server-api";
 import type { ProductDetail } from "@/lib/types";
@@ -21,83 +22,99 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
   if (!product) notFound();
 
   const stockText = !product.in_stock
-    ? "Out of stock"
+    ? "Sold out"
     : product.stock_quantity <= 5
       ? `Only ${product.stock_quantity} left`
       : "In stock";
 
   return (
-    <article className="grid gap-8 md:grid-cols-2">
-      <nav aria-label="Breadcrumb" className="md:col-span-2 text-sm">
-        <ol className="flex flex-wrap gap-2">
-          <li><Link href="/products" className="underline underline-offset-4">Shop</Link> <span aria-hidden="true">/</span></li>
+    <article className="grid gap-10 lg:grid-cols-[1.1fr_1fr]">
+      <nav aria-label="Breadcrumb" className="lg:col-span-2 font-bold">
+        <ol className="flex flex-wrap items-center gap-2">
+          <li><Link href="/products" className="underline">Shop</Link> <span aria-hidden="true">/</span></li>
           <li>
-            <Link href={`/products?category=${product.category.slug}`} className="underline underline-offset-4">
+            <Link href={`/products?category=${product.category.slug}`} className="underline">
               {product.category.name}
             </Link>{" "}
             <span aria-hidden="true">/</span>
           </li>
-          <li aria-current="page">{product.name}</li>
+          <li aria-current="page" className="text-muted-foreground">{product.name}</li>
         </ol>
       </nav>
 
-      <section aria-label="Product images">
+      <section aria-label="Product images" className="space-y-4">
         {product.images.length ? (
-          <ul className="space-y-3">
-            {product.images.map((img) => (
-              <li key={img.id}>
-                <Image
-                  src={img.image_url}
-                  alt={img.alt_text || product.name}
-                  width={800}
-                  height={800}
-                  className="w-full rounded-xl border"
-                  priority={img.is_primary}
-                />
-              </li>
-            ))}
-          </ul>
+          product.images.map((img) => (
+            <Image
+              key={img.id}
+              src={img.image_url}
+              alt={img.alt_text || product.name}
+              width={900}
+              height={700}
+              className="sticker w-full object-cover"
+              priority={img.is_primary}
+            />
+          ))
         ) : (
-          <p className="rounded-xl bg-muted p-12 text-center">No images available.</p>
+          <p className="sticker bg-muted p-16 text-center">No images available.</p>
         )}
       </section>
 
-      <div className="space-y-6">
+      <div className="space-y-8">
         <header>
-          <h1 className="text-3xl font-bold">{product.name}</h1>
-          <p className="mt-2 text-2xl font-semibold">{formatPrice(product.price)}</p>
-          <p className={product.in_stock ? "text-green-800 font-medium" : "text-destructive font-medium"}>
-            {stockText}
-          </p>
+          <p className="eyebrow text-violet">{product.category.name}</p>
+          <h1 className="mt-2 text-4xl font-extrabold sm:text-5xl">{product.name}</h1>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <p className="font-display text-4xl font-extrabold">{formatPrice(product.price)}</p>
+            <p
+              className={
+                product.in_stock
+                  ? "rounded-full bg-mint px-3 py-1 font-bold text-success"
+                  : "rounded-full bg-blush px-3 py-1 font-bold text-destructive"
+              }
+            >
+              {stockText}
+            </p>
+          </div>
         </header>
 
         <AddToCart productId={product.id} productName={product.name} stock={product.stock_quantity} />
 
-        <section aria-labelledby="summary-heading" className="rounded-xl border p-4">
-          <h2 id="summary-heading" className="font-semibold">Spoken summary</h2>
-          <p className="mt-1 text-muted-foreground">{product.accessible_description}</p>
-          <div className="mt-3">
+        <section aria-labelledby="say-heading" className="sticker bg-marigold p-5">
+          <h2 id="say-heading" className="text-xl font-extrabold">Say it instead</h2>
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {product.in_stock && <li><SayChip phrase="Add it to my cart" /></li>}
+            <li><SayChip phrase="Describe it" /></li>
+            <li><SayChip phrase="How much is it?" /></li>
+            <li><SayChip phrase="Next" /></li>
+          </ul>
+        </section>
+
+        <section aria-labelledby="summary-heading" className="sticker p-5">
+          <h2 id="summary-heading" className="text-xl font-extrabold">Spoken summary</h2>
+          <p className="mt-2 text-muted-foreground">{product.accessible_description}</p>
+          <div className="mt-4">
             <ListenButton text={product.accessible_description} />
           </div>
         </section>
 
         {product.description && (
           <section aria-labelledby="desc-heading">
-            <h2 id="desc-heading" className="text-lg font-semibold">Description</h2>
-            <p className="mt-1">{product.description}</p>
+            <h2 id="desc-heading" className="text-2xl font-extrabold">Description</h2>
+            <p className="mt-2 text-lg">{product.description}</p>
           </section>
         )}
 
         {product.attributes.length > 0 && (
           <section aria-labelledby="spec-heading">
-            <h2 id="spec-heading" className="text-lg font-semibold">Specifications</h2>
-            <table className="mt-2 w-full text-left">
-              <caption className="sr-only">Specifications for {product.name}</caption>
+            <h2 id="spec-heading" className="text-2xl font-extrabold">Details</h2>
+            <table className="mt-3 w-full overflow-hidden text-left">
+              <caption className="sr-only">Details of {product.name}</caption>
               <tbody>
                 {product.attributes.map((a) => (
-                  <tr key={a.attribute_slug} className="border-t">
-                    <th scope="row" className="py-2 pr-4 font-medium">{a.attribute}</th>
-                    <td className="py-2">{a.value}</td>
+                  <tr key={a.attribute_slug} className="border-b-2 border-ink/10">
+                    <th scope="row" className="py-3 pr-4 font-bold">{a.attribute}</th>
+                    <td className="py-3">{a.value}</td>
                   </tr>
                 ))}
               </tbody>

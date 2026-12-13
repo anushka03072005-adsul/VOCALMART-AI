@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 export const SHORTCUTS: { keys: string; description: string }[] = [
   { keys: "/", description: "Jump to product search" },
   { keys: "Alt + C", description: "Go to your cart" },
-  { keys: "Alt + V", description: "Start or stop a voice command" },
+  { keys: "Alt + V", description: "Start voice shopping, or pause and resume listening" },
   { keys: "?", description: "Show keyboard shortcuts" },
   { keys: "Escape", description: "Close this dialog or stop speech" },
 ];
@@ -50,9 +50,9 @@ export function KeyboardShortcuts() {
     <dialog
       ref={dialog}
       aria-labelledby="shortcuts-title"
-      className="m-auto rounded-xl border bg-background p-6 text-foreground shadow-xl backdrop:bg-black/50"
+      className="m-auto sticker p-6 text-foreground backdrop:bg-black/50"
     >
-      <h2 id="shortcuts-title" className="text-lg font-semibold mb-4">
+      <h2 id="shortcuts-title" className="text-2xl font-extrabold mb-4">
         Keyboard shortcuts
       </h2>
       <ShortcutTable />

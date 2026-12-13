@@ -8,6 +8,12 @@ export interface Preferences {
   speechRate: number;
   largeText: boolean;
   highContrast: boolean;
+  /** Offer hands-free voice shopping when the site opens. */
+  voiceAutoStart: boolean;
+  /** Who reads the assistant's replies: its own voice, or the user's screen reader. */
+  replyVia: "voice" | "screen-reader";
+  /** Browser speech recognition when available, or always the server's Whisper model. */
+  recognition: "auto" | "server";
 }
 
 const DEFAULTS: Preferences = {
@@ -15,6 +21,9 @@ const DEFAULTS: Preferences = {
   speechRate: 1,
   largeText: false,
   highContrast: false,
+  voiceAutoStart: true,
+  replyVia: "voice",
+  recognition: "auto",
 };
 
 const KEY = "vocamart:preferences";

@@ -35,7 +35,8 @@ export default function CartPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Your cart</h1>
+      <h1 className="text-4xl font-extrabold">Your cart</h1>
+      <p className="text-lg text-muted-foreground">Say “what’s in my cart” to hear it, or “checkout” when you’re ready.</p>
       {error && <p role="alert" className="text-destructive">{error}</p>}
       {cart.items.length === 0 ? (
         <p>
@@ -44,11 +45,11 @@ export default function CartPage() {
         </p>
       ) : (
         <div className="grid gap-8 md:grid-cols-[1fr_20rem]">
-          <ul className="divide-y rounded-xl border" aria-label="Cart items">
+          <ul className="sticker divide-y-2 divide-ink/10" aria-label="Cart items">
             {cart.items.map(({ product, quantity, line_total, available }) => (
               <li key={product.id} className="flex flex-wrap items-center gap-4 p-4">
                 <div className="flex-1 min-w-48">
-                  <h2 className="font-semibold">
+                  <h2 className="text-lg font-extrabold">
                     <Link href={`/products/${product.slug}`} className="underline-offset-4 hover:underline">
                       {product.name}
                     </Link>
@@ -79,8 +80,8 @@ export default function CartPage() {
               </li>
             ))}
           </ul>
-          <section aria-labelledby="summary-title" className="rounded-xl border p-4 space-y-2 h-fit">
-            <h2 id="summary-title" className="text-lg font-semibold">Order summary</h2>
+          <section aria-labelledby="summary-title" className="sticker p-5 space-y-2 h-fit">
+            <h2 id="summary-title" className="text-2xl font-extrabold">Summary</h2>
             <dl className="space-y-1">
               <div className="flex justify-between"><dt>Subtotal</dt><dd>{formatPrice(cart.subtotal)}</dd></div>
               <div className="flex justify-between">

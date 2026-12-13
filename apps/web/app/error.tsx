@@ -16,8 +16,8 @@ export default function ErrorPage({ error, retry }: { error: Error & { digest?: 
   }, [error]);
 
   return (
-    <div className="max-w-xl space-y-4">
-      <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">
+    <div className="sticker max-w-xl space-y-4 bg-blush p-6">
+      <h1 ref={heading} tabIndex={-1} className="text-4xl font-extrabold outline-none">
         The store is temporarily unavailable
       </h1>
       <p>

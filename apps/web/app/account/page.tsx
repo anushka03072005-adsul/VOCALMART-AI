@@ -42,16 +42,16 @@ export default function AccountPage() {
   return (
     <div className="space-y-10 max-w-3xl">
       <div>
-        <h1 className="text-2xl font-bold">Your account</h1>
+        <h1 className="text-4xl font-extrabold">Your account</h1>
         <p className="text-muted-foreground">{user.full_name} · {user.email}</p>
       </div>
 
       <section aria-labelledby="addresses-heading" className="space-y-4">
-        <h2 id="addresses-heading" className="text-lg font-semibold">Saved addresses</h2>
+        <h2 id="addresses-heading" className="text-2xl font-extrabold">Saved addresses</h2>
         {addresses.length === 0 && <p>No saved addresses yet.</p>}
         <ul className="space-y-2">
           {addresses.map((a) => (
-            <li key={a.id} className="rounded-lg border p-3 flex flex-wrap items-center gap-3">
+            <li key={a.id} className="rounded-xl border-2 border-ink bg-card p-4 flex flex-wrap items-center gap-3">
               <div className="flex-1 min-w-60">
                 <p className="font-medium">{a.label}{a.is_default ? " (default)" : ""}</p>
                 <p className="text-muted-foreground">{formatAddress(a)}</p>

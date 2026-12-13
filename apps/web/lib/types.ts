@@ -152,9 +152,12 @@ export interface Payment {
   created_at: string;
 }
 
+export type PaymentMethod = "ONLINE" | "COD";
+
 export interface Order {
   order_number: string;
   status: OrderStatus;
+  payment_method: PaymentMethod;
   subtotal: string;
   shipping_fee: string;
   total: string;
@@ -175,4 +178,22 @@ export interface RazorpayCheckout {
   order_number: string;
   name: string;
   email: string;
+}
+
+export interface VoiceProduct {
+  slug: string;
+  name: string;
+  price: string;
+  spoken_price: string;
+  in_stock: boolean;
+}
+
+export interface VoiceResponse {
+  transcript: string;
+  intent: string;
+  confidence: number;
+  speech: string;
+  action: { type: string; url?: string | null };
+  cart_updated: boolean;
+  products: VoiceProduct[];
 }

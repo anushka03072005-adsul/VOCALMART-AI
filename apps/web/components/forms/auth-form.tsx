@@ -56,8 +56,8 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
 
   const isLogin = mode === "login";
   return (
-    <div className="max-w-md mx-auto space-y-6">
-      <h1 className="text-2xl font-bold">{isLogin ? "Sign in" : "Create an account"}</h1>
+    <div className="sticker mx-auto max-w-md space-y-6 p-6 sm:p-8">
+      <h1 className="text-4xl font-extrabold">{isLogin ? "Sign in" : "Create an account"}</h1>
       <FormError ref={errorRef} message={error} />
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         {!isLogin && (

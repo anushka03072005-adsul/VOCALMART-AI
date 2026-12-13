@@ -71,7 +71,7 @@ export default function AdminPage() {
 
   return (
     <div className="space-y-12">
-      <h1 className="text-2xl font-bold">Admin dashboard</h1>
+      <h1 className="text-4xl font-extrabold">Admin dashboard</h1>
       {error && <p role="alert" className="text-destructive">{error}</p>}
 
       <section aria-labelledby="products-heading" className="space-y-4">
@@ -106,7 +106,7 @@ export default function AdminPage() {
             </tbody>
           </table>
         </div>
-        <div className="rounded-xl border p-4">
+        <div className="sticker p-5">
           <ProductForm
             categories={categories}
             onCreated={async (p) => {

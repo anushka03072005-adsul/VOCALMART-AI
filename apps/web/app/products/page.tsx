@@ -60,22 +60,27 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
     : "";
 
   return (
-    <div className="grid gap-8 md:grid-cols-[16rem_1fr]">
-      <aside>
+    <div className="grid gap-8 md:grid-cols-[17rem_1fr]">
+      <aside className="order-last md:order-none">
         <Filters state={state} facets={results?.facets ?? []} categories={categories} />
       </aside>
       <section aria-labelledby="results-heading">
-        <h1 id="results-heading" className="text-2xl font-bold">
+        <h1 id="results-heading" className="text-4xl font-extrabold sm:text-5xl">
           {title}
         </h1>
         {error ? (
           <p role="alert" className="mt-4 text-destructive">{error}</p>
         ) : (
           <>
-            <p className="mt-1 mb-6 text-muted-foreground">{summary}</p>
+            <p className="mt-2 mb-6 text-lg text-muted-foreground">
+              {summary} {total > 0 && <span>Say a number, like “number two”, to hear about a product.</span>}
+            </p>
             <ResultsAnnouncer message={`${title}. ${summary}`} />
             {total === 0 ? (
-              <p>No products match. Try a different search or remove a filter.</p>
+              <div className="sticker bg-blush p-6">
+                <p className="text-xl font-extrabold">Nothing matches that.</p>
+                <p className="mt-1">Try different words, remove a filter, or say “show me everything”.</p>
+              </div>
             ) : (
               <ProductGrid products={results!.items} headingLevel={2} />
             )}

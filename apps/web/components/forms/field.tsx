@@ -17,7 +17,7 @@ export function Field({ label, error, hint, className, id, required, ...props }:
   const errorId = error ? `${inputId}-error` : undefined;
   return (
     <div className={cn("space-y-1", className)}>
-      <label htmlFor={inputId} className="block font-medium">
+      <label htmlFor={inputId} className="block font-bold">
         {label}
         {required && <span aria-hidden="true" className="text-destructive"> *</span>}
       </label>
@@ -27,7 +27,7 @@ export function Field({ label, error, hint, className, id, required, ...props }:
         required={required}
         aria-invalid={error ? true : undefined}
         aria-describedby={[hintId, errorId].filter(Boolean).join(" ") || undefined}
-        className="h-11 w-full rounded-lg border border-input bg-background px-3 text-base aria-invalid:border-destructive"
+        className="h-11 w-full rounded-xl border-2 border-ink bg-card px-3 text-base aria-invalid:border-destructive"
         {...props}
       />
       {error && <p id={errorId} className="text-sm text-destructive">{error}</p>}

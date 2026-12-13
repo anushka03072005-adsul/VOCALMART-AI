@@ -1,5 +1,7 @@
 "use client";
 
+import { AssistantProvider } from "@/components/voice/assistant";
+
 import { AnnouncerProvider } from "./announcer";
 import { AuthProvider } from "./auth";
 import { CartProvider } from "./cart";
@@ -10,7 +12,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <PreferencesProvider>
       <AnnouncerProvider>
         <AuthProvider>
-          <CartProvider>{children}</CartProvider>
+          <CartProvider>
+            <AssistantProvider>{children}</AssistantProvider>
+          </CartProvider>
         </AuthProvider>
       </AnnouncerProvider>
     </PreferencesProvider>
