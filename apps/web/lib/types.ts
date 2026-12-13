@@ -55,6 +55,12 @@ export interface ProductListItem {
   name: string;
   slug: string;
   price: string;
+  /** List price before discount, when discounted. */
+  mrp: string | null;
+  /** Average rating out of 5. */
+  rating: string | null;
+  rating_count: number;
+  thumbnail_url: string | null;
   stock_quantity: number;
   in_stock: boolean;
   category: CategoryRef;

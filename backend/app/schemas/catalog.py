@@ -107,6 +107,10 @@ class ProductListItem(BaseModel):
     name: str
     slug: str
     price: Decimal
+    mrp: Decimal | None = None
+    rating: Decimal | None = None
+    rating_count: int = 0
+    thumbnail_url: str | None = None
     stock_quantity: int
     in_stock: bool
     category: CategoryRef

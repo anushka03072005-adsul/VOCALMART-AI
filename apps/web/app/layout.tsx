@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { preconnect } from "react-dom";
 import { Atkinson_Hyperlegible, Bricolage_Grotesque, Geist_Mono } from "next/font/google";
 
 import { KeyboardShortcuts } from "@/components/a11y/keyboard-shortcuts";
@@ -22,6 +23,8 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
+  // Product photos come from this CDN; open the connection early.
+  preconnect("https://cdn.dummyjson.com");
   return (
     <html lang="en" className={`${body.variable} ${display.variable} ${mono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
@@ -30,7 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             Skip to main content
           </a>
           <SiteHeader />
-          <main id="main-content" tabIndex={-1} className="flex-1 w-full max-w-6xl mx-auto px-4 pt-8 pb-16 outline-none">
+          <main id="main-content" tabIndex={-1} className="flex-1 w-full max-w-7xl mx-auto px-4 pt-6 pb-16 outline-none">
             {children}
           </main>
           <SiteFooter />

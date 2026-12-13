@@ -162,3 +162,17 @@ def test_transcribe_endpoint_returns_words_only(client, monkeypatch):
 
     r = client.post("/api/voice/transcribe", files={"audio": ("s.wav", wav_bytes(silent=True), "audio/wav")})
     assert r.status_code == 400
+
+
+def test_buy_with_a_budget_is_a_search_not_add_to_cart(client, catalog_data):
+    r = say(client, "I want to buy a laptop and my budget is 50000 so can you show me any laptops in that range")
+    assert r["intent"] == "search"
+    # The only laptop costs more: say so, and offer the cheapest instead of a dead end.
+    assert "don't have any" in r["speech"] and "Lenovo Laptop" in r["speech"]
+    assert "sort=price_asc" in r["action"]["url"]
+
+
+def test_navigation_words_are_not_search_terms(client, catalog_data):
+    r = say(client, "go to shoes")
+    assert r["intent"] == "search"
+    assert r["action"]["url"] == "/products?category=shoes"

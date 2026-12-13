@@ -56,7 +56,7 @@ export function Filters({
           id="f-category"
           name="category"
           defaultValue={state.category ?? ""}
-          className="h-12 w-full rounded-xl border-2 border-ink bg-card px-2"
+          className="h-12 w-full rounded-lg border border-input shadow-sm bg-card px-2"
         >
           <option value="">All categories</option>
           {flat.map((c) => (
@@ -74,13 +74,13 @@ export function Filters({
             <label htmlFor="f-min" className="block text-sm">Minimum</label>
             <input id="f-min" name="min_price" type="number" min={0} inputMode="numeric"
               defaultValue={state.min_price}
-              className="h-12 w-full rounded-xl border-2 border-ink bg-card px-2" />
+              className="h-12 w-full rounded-lg border border-input shadow-sm bg-card px-2" />
           </div>
           <div className="flex-1">
             <label htmlFor="f-max" className="block text-sm">Maximum</label>
             <input id="f-max" name="max_price" type="number" min={0} inputMode="numeric"
               defaultValue={state.max_price}
-              className="h-12 w-full rounded-xl border-2 border-ink bg-card px-2" />
+              className="h-12 w-full rounded-lg border border-input shadow-sm bg-card px-2" />
           </div>
         </div>
       </fieldset>
@@ -115,7 +115,7 @@ export function Filters({
       <div>
         <label htmlFor="f-sort" className="block font-medium mb-1">Sort by</label>
         <select id="f-sort" name="sort" defaultValue={state.sort ?? "newest"}
-          className="h-12 w-full rounded-xl border-2 border-ink bg-card px-2">
+          className="h-12 w-full rounded-lg border border-input shadow-sm bg-card px-2">
           <option value="newest">Newest first</option>
           <option value="price_asc">Price: low to high</option>
           <option value="price_desc">Price: high to low</option>

@@ -57,6 +57,10 @@ def to_list_item(product: Product) -> ProductListItem:
         name=product.name,
         slug=product.slug,
         price=product.price,
+        mrp=product.mrp,
+        rating=product.rating,
+        rating_count=product.rating_count or 0,
+        thumbnail_url=product.thumbnail_url,
         stock_quantity=product.stock_quantity,
         in_stock=product.stock_quantity > 0,
         category=CategoryRef.model_validate(product.category),
@@ -293,6 +297,7 @@ def search_products(
     page_size: int = 20,
     include_unpublished: bool = False,
     product_ids: list[int] | None = None,
+    with_facets: bool = True,
 ) -> dict:
     relevance = sort == "relevance" and product_ids is not None
     if sort not in SORTS and not relevance:
@@ -336,7 +341,8 @@ def search_products(
         "page": page,
         "page_size": page_size,
         "pages": math.ceil(total / page_size) if total else 0,
-        "facets": _facets(db, id_query),
+        # Filter counts for the sidebar; voice search skips them.
+        "facets": _facets(db, id_query) if with_facets else [],
     }
 
 

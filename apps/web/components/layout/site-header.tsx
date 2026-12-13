@@ -8,21 +8,28 @@ import { useAnnouncer } from "@/components/providers/announcer";
 import { useAuth } from "@/components/providers/auth";
 import { useCart } from "@/components/providers/cart";
 import { cn } from "@/lib/utils";
+import { useAssistant } from "@/components/voice/assistant";
+import { MicIcon } from "@/components/voice/voice-dock";
 
 const NAV = [
-  { href: "/products", label: "Everything" },
-  { href: "/products?category=clothing", label: "Clothing" },
-  { href: "/products?category=shoes", label: "Shoes" },
+  { href: "/products", label: "All" },
   { href: "/products?category=electronics", label: "Electronics" },
-  { href: "/products?category=home-kitchen", label: "Home & Kitchen" },
+  { href: "/products?category=mobile-phones", label: "Mobiles" },
+  { href: "/products?category=laptops", label: "Laptops" },
+  { href: "/products?category=fashion", label: "Fashion" },
+  { href: "/products?category=shoes", label: "Shoes" },
+  { href: "/products?category=watches-jewellery", label: "Watches & Jewellery" },
+  { href: "/products?category=bags", label: "Bags" },
   { href: "/products?category=beauty", label: "Beauty" },
-  { href: "/products?category=bags-accessories", label: "Bags & Accessories" },
+  { href: "/products?category=home-kitchen", label: "Home & Kitchen" },
+  { href: "/products?category=sports", label: "Sports" },
+  { href: "/products?category=groceries", label: "Groceries" },
 ];
 
 export function Logo({ className }: { className?: string }) {
   return (
     <span className={cn("font-display inline-flex items-center gap-1.5 text-2xl font-extrabold tracking-tight", className)}>
-      <span aria-hidden="true" className="grid size-9 place-items-center rounded-full border-2 border-ink bg-marigold">
+      <span aria-hidden="true" className="grid size-9 place-items-center rounded-full bg-marigold">
         <span className="soundbars text-ink" style={{ height: "0.9em" }}>
           <span /><span /><span />
         </span>
@@ -33,12 +40,13 @@ export function Logo({ className }: { className?: string }) {
 }
 
 const navLink =
-  "inline-flex h-11 items-center rounded-full px-4 font-bold hover:bg-muted aria-[current=page]:bg-ink aria-[current=page]:text-paper";
+  "inline-flex h-11 items-center rounded-md px-3 font-semibold text-white hover:bg-white/10 aria-[current=page]:bg-white/15";
 
 export function SiteHeader() {
   const { user, logout } = useAuth();
   const { cart } = useCart();
   const { announce } = useAnnouncer();
+  const { start, status } = useAssistant();
   const router = useRouter();
   const pathname = usePathname();
   const [query, setQuery] = useState("");
@@ -57,9 +65,9 @@ export function SiteHeader() {
   }
 
   return (
-    <header className="border-b-2 border-ink bg-paper">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4">
-        <Link href="/" className="mr-2 rounded-full">
+    <header className="bg-navy text-white">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3">
+        <Link href="/" className="mr-2 rounded-md px-1 py-1 hover:outline hover:outline-1 hover:outline-white/60">
           <Logo />
           <span className="sr-only">, home</span>
         </Link>
@@ -74,11 +82,20 @@ export function SiteHeader() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search, or just say it"
               aria-keyshortcuts="/"
-              className="h-12 w-full rounded-full border-2 border-ink bg-card pl-5 pr-28 text-base placeholder:text-muted-foreground"
+              className="h-12 w-full rounded-lg border-0 bg-white pl-4 pr-36 text-base text-ink placeholder:text-[#5f6672] focus-visible:ring-4 focus-visible:ring-marigold"
             />
             <button
+              type="button"
+              onClick={start}
+              disabled={status !== "off"}
+              className="absolute right-[4.75rem] top-1 grid size-10 place-items-center rounded-md text-ink hover:bg-muted disabled:text-success"
+            >
+              <MicIcon className="size-5" />
+              <span className="sr-only">{status === "off" ? "Search by voice" : "Voice is on"}</span>
+            </button>
+            <button
               type="submit"
-              className="absolute right-1.5 top-1.5 h-9 rounded-full bg-ink px-5 font-bold text-paper hover:bg-violet"
+              className="absolute right-0 top-0 h-12 rounded-r-lg bg-marigold px-4 font-bold text-ink hover:bg-[#f5a50f]"
             >
               Search
             </button>
@@ -117,7 +134,7 @@ export function SiteHeader() {
             href="/cart"
             aria-current={pathname === "/cart" ? "page" : undefined}
             aria-keyshortcuts="Alt+C"
-            className="ml-1 inline-flex h-12 items-center gap-2 rounded-full border-2 border-ink bg-card pl-4 pr-2 font-bold shadow-[3px_3px_0_var(--ink)] hover:-translate-y-px"
+            className="ml-1 inline-flex h-12 items-center gap-2 rounded-md px-3 font-bold text-white hover:bg-white/10"
           >
             <BagIcon />
             Cart
@@ -129,13 +146,13 @@ export function SiteHeader() {
         </nav>
       </div>
 
-      <nav aria-label="Categories" className="border-t-2 border-ink/10">
-        <ul className="mx-auto flex max-w-6xl gap-2 overflow-x-auto px-4 py-2">
+      <nav aria-label="Departments" className="bg-navy-2">
+        <ul className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 py-1.5">
           {NAV.map((item) => (
             <li key={item.href}>
               <Link
                 href={item.href}
-                className="inline-flex h-10 items-center whitespace-nowrap rounded-full border-2 border-ink/15 px-4 font-bold hover:border-ink"
+                className="inline-flex h-9 items-center whitespace-nowrap rounded-md px-3 text-[0.95rem] font-semibold text-white hover:bg-white/10"
               >
                 {item.label}
               </Link>

@@ -4,10 +4,10 @@ import { Logo } from "./site-header";
 
 export function SiteFooter() {
   return (
-    <footer className="border-t-2 border-ink bg-ink text-paper">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-start justify-between gap-6 px-4 pb-36 pt-10">
+    <footer className="bg-navy text-paper">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-start justify-between gap-6 px-4 pb-36 pt-10">
         <div className="max-w-sm space-y-2">
-          <Logo className="[&>span:first-child]:border-paper" />
+          <Logo />
           <p className="text-paper/80">
             A store you can use entirely by voice. Built for blind and low-vision shoppers, and nicer for everyone.
           </p>

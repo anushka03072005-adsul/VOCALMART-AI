@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from app.core.config import settings
 from app.ml import embeddings, vision
 from app.ml import describe
 from app.models import ProductEmbedding
@@ -81,10 +82,20 @@ def test_semantic_fallback_skipped_until_model_loaded(client, db, catalog_data, 
     """A voice reply never waits for the language model to load."""
     started = []
     monkeypatch.setattr(embeddings, "warm_embedder_in_background", lambda: started.append(True))
+    monkeypatch.setattr(settings, "semantic_autoload", True)
     embeddings.set_embedder(None)
     r = client.post("/api/voice/text", json={"text": "find something for coding"}).json()
     assert "Found 0 results" in r["speech"] and "semantic" not in r["action"]["url"]
     assert started == [True]  # but it starts loading for next time
+
+
+def test_semantic_model_not_loaded_unless_enabled(client, db, catalog_data, monkeypatch):
+    started = []
+    monkeypatch.setattr(embeddings, "warm_embedder_in_background", lambda: started.append(True))
+    monkeypatch.setattr(settings, "semantic_autoload", False)
+    embeddings.set_embedder(None)
+    client.post("/api/voice/text", json={"text": "find something for coding"})
+    assert started == []
 
 
 def _png(color, size=(600, 600), square=True) -> bytes:

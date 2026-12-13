@@ -106,7 +106,7 @@ export default function CheckoutPage() {
               <legend className="sr-only">Choose a delivery address</legend>
               <ul className="space-y-2">
                 {addresses.map((a) => (
-                  <li key={a.id} className="flex gap-3 rounded-xl border-2 border-ink bg-card p-4">
+                  <li key={a.id} className="flex gap-3 rounded-lg border border-input shadow-sm bg-card p-4">
                     <input type="radio" id={`addr-${a.id}`} name="address" className="mt-1 size-5"
                       checked={selected === a.id} onChange={() => setSelected(a.id)} />
                     <label htmlFor={`addr-${a.id}`}>
@@ -144,7 +144,7 @@ export default function CheckoutPage() {
                 <li key={value}>
                   <label
                     htmlFor={`pay-${value}`}
-                    className="flex h-full cursor-pointer gap-3 rounded-xl border-2 border-ink bg-card p-4 has-checked:bg-marigold"
+                    className="flex h-full cursor-pointer gap-3 rounded-lg border border-input shadow-sm bg-card p-4 has-checked:bg-marigold"
                   >
                     <input type="radio" id={`pay-${value}`} name="payment" className="mt-1 size-5 accent-ink"
                       checked={method === value} onChange={() => setMethod(value)} />

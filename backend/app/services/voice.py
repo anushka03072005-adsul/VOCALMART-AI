@@ -8,6 +8,8 @@ from urllib.parse import urlencode
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
+
 from app.models import AttributeDefinition, AttributeValue, Category, User
 from app.services import cart as cart_service
 from app.services import catalog
@@ -28,20 +30,29 @@ TENS = {
     "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
     "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100,
 }
+# Spoken words that name a category (singular forms; plurals are reduced first).
 CATEGORY_SYNONYMS = {
-    "clothes": "clothing", "apparel": "clothing", "shirts": "clothing", "t-shirts": "clothing",
-    "footwear": "shoes", "sneakers": "shoes", "gadgets": "electronics", "phones": "electronics",
-    "laptops": "electronics", "mobiles": "electronics",
-    "kitchen": "home-kitchen", "cookware": "home-kitchen", "home": "home-kitchen", "appliances": "home-kitchen",
-    "makeup": "beauty", "skincare": "beauty", "cosmetics": "beauty", "beauty": "beauty",
-    "bags": "bags-accessories", "accessories": "bags-accessories",
+    "electronic": "electronics", "electronics": "electronics", "gadget": "electronics",
+    "laptop": "laptops", "notebook": "laptops", "computer": "laptops",
+    "phone": "mobile-phones", "mobile": "mobile-phones", "smartphone": "mobile-phones", "cellphone": "mobile-phones",
+    "tablet": "tablets",
+    "clothes": "fashion", "clothing": "fashion", "apparel": "fashion", "fashion": "fashion",
+    "shirt": "mens-shirts", "top": "womens-tops", "dress": "womens-dresses",
+    "shoe": "shoes", "footwear": "shoes",
+    "watch": "watches-jewellery", "jewellery": "jewellery", "jewelry": "jewellery",
+    "sunglass": "sunglasses", "sunglasses": "sunglasses", "shade": "sunglasses",
+    "bag": "bags", "handbag": "handbags", "purse": "handbags",
+    "beauty": "beauty", "cosmetic": "beauty", "makeup": "makeup",
+    "perfume": "fragrances", "fragrance": "fragrances", "scent": "fragrances", "skincare": "skin-care",
+    "home": "home-kitchen", "kitchen": "kitchen", "cookware": "kitchen", "utensil": "kitchen",
+    "furniture": "furniture", "decor": "home-decor", "decoration": "home-decor",
+    "sport": "sports", "sports": "sports", "fitness": "sports", "gym": "sports",
+    "grocery": "groceries", "groceries": "groceries", "food": "groceries", "vegetable": "groceries",
+    "fruit": "groceries", "snack": "groceries",
 }
-# Synonyms that only name a category; other synonyms ("laptops", "bags") are
-# also kept as search words.
-CATEGORY_ONLY_WORDS = {
-    "footwear", "clothes", "apparel", "gadgets", "kitchen", "cookware", "home", "appliances",
-    "makeup", "skincare", "cosmetics", "beauty", "accessories",
-}
+# Category words that are also worth searching for: "watch" narrows the
+# watches-and-jewellery department to watches.
+CATEGORY_AND_SEARCH_WORDS = {"watch", "bag"}
 # Words that carry the command rather than the thing being searched for.
 COMMAND_WORDS = set(
     """
@@ -50,6 +61,8 @@ COMMAND_WORDS = set(
     i'm am would like add put buy cart basket bag into remove delete take out from it this these
     them that one ones items item product products under below less than cheaper over above more
     expensive between and rupees rs inr price priced costing cost with
+    go open take section page category department aisle store shop shopping visit navigate
+    display bring up at on all everything stuff collection range
     buy buying purchase order want wanted wanna get looking budget range that which so
     show shows tell any some something good best nice new latest cheap affordable please
     there here thing things kind type sort lot also too just only really very much spend
@@ -149,6 +162,10 @@ def _words(text: str) -> list[str]:
 
 
 def _singular(word: str) -> str:
+    if len(word) > 4 and re.search(r"(ch|sh|x|ss|z)es$", word):
+        return word[:-2]  # watches, dresses, boxes
+    if len(word) > 3 and word.endswith("ies"):
+        return word[:-3] + "y"  # accessories
     return word[:-1] if len(word) > 3 and word.endswith("s") and not word.endswith("ss") else word
 
 
@@ -161,12 +178,19 @@ def extract_search(db: Session, text: str) -> dict:
     name_to_slug = {c.name.lower(): slug for slug, c in categories.items()}
     category = None
     for w in words:
-        slug = CATEGORY_SYNONYMS.get(w) or name_to_slug.get(w) or (w if w in categories else None)
+        one = _singular(w)
+        slug = (
+            CATEGORY_SYNONYMS.get(w) or CATEGORY_SYNONYMS.get(one) or name_to_slug.get(w)
+            or (w if w in categories else None)
+        )
         if slug in categories:
             category = slug
-            if w in CATEGORY_SYNONYMS and w not in CATEGORY_ONLY_WORDS:
-                continue  # "laptops" is also a useful search word
-            words = [x for x in words if x != w]
+            if one not in CATEGORY_AND_SEARCH_WORDS:
+                # Drop every word naming this category ("laptop ... laptops").
+                words = [
+                    x for x in words
+                    if x != w and CATEGORY_SYNONYMS.get(x, CATEGORY_SYNONYMS.get(_singular(x))) != slug
+                ]
             break
 
     values = db.execute(
@@ -178,7 +202,9 @@ def extract_search(db: Session, text: str) -> dict:
     for attr_slug, value_slug, value in values:
         # Only colours, brands and materials are matched from speech; sizes like "m" or "s"
         # collide with ordinary words.
-        if attr_slug == "size":
+        # Colours stay search words: most products describe their colour in the
+        # name or description rather than as a filterable attribute.
+        if attr_slug in ("size", "color"):
             continue
         if value.lower() in words:
             attrs.append(f"{attr_slug}:{value_slug}")
@@ -189,6 +215,7 @@ def extract_search(db: Session, text: str) -> dict:
     return {
         "q": " ".join(query_words) or None,
         "category": category,
+        "category_name": categories[category].name if category else None,
         "attr": attrs,
         "min_price": lo,
         "max_price": hi,
@@ -211,15 +238,19 @@ def _search_url(slots: dict) -> str:
     return "/products" + (f"?{urlencode(params)}" if params else "")
 
 
-def _describe_search(slots: dict, total: int) -> str:
-    category = slots["category"].replace("-", " and ") if slots["category"] else None
+def _what(slots: dict) -> str:
+    category = (slots.get("category_name") or slots["category"] or "").lower() or None
     what = slots["q"] or "products"
     if category:
         what = f"{what} in {category}" if slots["q"] else category
     described = [a.split(":", 1)[1].replace("-", " ") for a in slots["attr"] if not a.startswith("brand:")]
     if described:
         what = f"{' '.join(described)} {what}"
-    parts = [f"Found {total} {'result' if total == 1 else 'results'} for {what}"]
+    return what
+
+
+def _describe_search(slots: dict, total: int) -> str:
+    parts = [f"Found {total} {'result' if total == 1 else 'results'} for {_what(slots)}"]
     if slots["max_price"] is not None:
         parts.append(f"under {format_price_spoken(slots['max_price'])}")
     if slots["min_price"] is not None:
@@ -250,13 +281,15 @@ def _semantic_fallback(db: Session, text: str, slots: dict) -> dict | None:
 
     Loading the language model takes many seconds on a small machine, far too
     long for someone waiting on a spoken reply. So this only runs once the model
-    is loaded; the first miss starts loading it in the background.
+    is loaded; with SEMANTIC_AUTOLOAD the first miss starts loading it in the
+    background (or set PRELOAD_MODELS to load it at startup).
     """
     try:
         from app.ml.embeddings import embedder_ready, warm_embedder_in_background
 
         if not embedder_ready():
-            warm_embedder_in_background()
+            if settings.semantic_autoload:
+                warm_embedder_in_background()
             return None
         from app.services.semantic import semantic_search
 
@@ -284,6 +317,20 @@ SIGN_IN = {"type": "navigate", "url": "/login"}
 
 # ---------------- intent handlers ----------------
 
+REFERS_TO_CURRENT = re.compile(
+    r"\b(it|this|that|these|those|number|cart|basket|account|profile|orders?|description|details)\b"
+)
+
+
+def _looks_like_shopping_for(db: Session, text: str) -> bool:
+    t = text.lower()
+    if REFERS_TO_CURRENT.search(t):
+        return False
+    lo, hi, _ = extract_price(t)
+    slots = extract_search(db, text)
+    return bool(slots["q"] or slots["category"] or lo is not None or hi is not None)
+
+
 def process_command(db: Session, transcript: str, user: User | None, context: VoiceContext) -> VoiceResult:
     from app.ml.intent.predictor import get_predictor
 
@@ -294,6 +341,13 @@ def process_command(db: Session, transcript: str, user: User | None, context: Vo
     prediction = get_predictor().predict(text)
     intent, confidence = prediction.intent, prediction.confidence
     result = VoiceResult(transcript=text, intent=intent, confidence=round(confidence, 3), speech="")
+
+    # "I want to buy a laptop under 50000" names something to look for, so it's a
+    # search, not "add this to my cart". Adding needs a product to refer to:
+    # "add it", "buy this one", "add number 2".
+    if intent in ("add_to_cart", "read_description", "view_cart") and _looks_like_shopping_for(db, text):
+        intent, confidence = "search", max(confidence, CONFIDENCE_THRESHOLD)
+        result.intent, result.confidence = intent, round(confidence, 3)
 
     if confidence < CONFIDENCE_THRESHOLD:
         result.intent = "unknown"
@@ -318,6 +372,7 @@ def process_command(db: Session, transcript: str, user: User | None, context: Vo
                 max_price=slots["max_price"],
                 attributes=catalog.parse_attribute_filters(slots["attr"]),
                 page_size=12,
+                with_facets=False,
             )
         except catalog.CatalogError:
             page = {"total": 0, "items": []}
@@ -325,6 +380,27 @@ def process_command(db: Session, transcript: str, user: User | None, context: Vo
             page = _semantic_fallback(db, text, slots) or page
         speech = _describe_search(slots, page["total"])
         items = page["items"]
+        url = _search_url(slots)
+        if not items and slots["max_price"] is not None:
+            # Nothing in budget: say what the cheapest option costs instead of a dead end.
+            try:
+                cheapest = catalog.search_products(
+                    db, q=slots["q"], category_slug=slots["category"],
+                    attributes=catalog.parse_attribute_filters(slots["attr"]),
+                    sort="price_asc", page_size=3, with_facets=False,
+                )["items"]
+            except catalog.CatalogError:
+                cheapest = []
+            if cheapest:
+                items = cheapest
+                # Show the same thing on screen: the cheapest first, no budget.
+                url = _search_url({**slots, "max_price": None, "min_price": None})
+                url += ("&" if "?" in url else "?") + "sort=price_asc"
+                speech = f"I don't have any {_what(slots)} under {format_price_spoken(slots['max_price'])}."
+                speech += (
+                    f" The cheapest I have is {cheapest[0].name} at {format_price_spoken(cheapest[0].price)}."
+                    " Here are the lowest priced ones."
+                )
         if items:
             shown = items[:RESULTS_READ_AT_ONCE]
             speech += " " + " ".join(
@@ -343,7 +419,7 @@ def process_command(db: Session, transcript: str, user: User | None, context: Vo
             for p in items
         ]
         result.speech = speech
-        result.action = {"type": "navigate", "url": _search_url(slots)}
+        result.action = {"type": "navigate", "url": url}
 
     elif intent == "read_description":
         product = catalog.get_product(db, slug=context.product_slug) if context.product_slug else None

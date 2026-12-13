@@ -19,6 +19,10 @@
   --color-blush: var(--blush);
   --color-sky: var(--sky);
   --color-success: var(--success);
+  --color-navy: var(--navy);
+  --color-navy-2: var(--navy-2);
+  --color-deal: var(--deal);
+  --color-star: var(--star);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -58,17 +62,21 @@
 }
 
 :root {
-  /* "Ink & Marigold": warm paper, near-black ink, an electric violet for actions
-     and marigold for the voice assistant. Every text pairing meets WCAG AA,
-     most meet AAA. */
-  --paper: #fbf6ec;
-  --ink: #16130f;
-  --violet: #4b2ae8;
+  /* A familiar store look: light grey page, white cards, a deep navy header,
+     blue for links and actions, saffron for "add to cart" and the voice
+     assistant. Every text pairing meets WCAG AA, most meet AAA. */
+  --paper: #eef0f3;
+  --ink: #0f1111;
+  --navy: #102542;
+  --navy-2: #1c3a63;
+  --violet: #0a58b3;
   --marigold: #ffb224;
-  --mint: #c4ecd5;
-  --blush: #ffd5c4;
-  --sky: #cfe0ff;
-  --success: #116b3a;
+  --deal: #c40c3a;
+  --star: #e58a00;
+  --mint: #dcf3e5;
+  --blush: #fde2e2;
+  --sky: #e3eefc;
+  --success: #0d6b36;
 
   --background: var(--paper);
   --foreground: var(--ink);
@@ -80,20 +88,20 @@
   --primary-foreground: #ffffff;
   --secondary: var(--marigold);
   --secondary-foreground: var(--ink);
-  --muted: #f2eadb;
-  --muted-foreground: #574f45;
+  --muted: #f3f4f6;
+  --muted-foreground: #4a5260;
   --accent: var(--mint);
   --accent-foreground: var(--ink);
   --destructive: #b3261e;
-  --border: var(--ink);
-  --input: var(--ink);
+  --border: #d5d9de;
+  --input: #8b929c;
   --ring: var(--violet);
   --chart-1: var(--violet);
   --chart-2: var(--marigold);
   --chart-3: var(--mint);
   --chart-4: var(--blush);
   --chart-5: var(--sky);
-  --radius: 0.9rem;
+  --radius: 0.6rem;
   --sidebar: var(--paper);
   --sidebar-foreground: var(--ink);
   --sidebar-primary: var(--violet);
@@ -153,9 +161,9 @@
     line-height: 1.6;
   }
   h1, h2, h3, .font-display {
-    font-family: var(--font-display), var(--font-sans), sans-serif;
-    letter-spacing: -0.02em;
-    line-height: 1.15;
+    font-family: var(--font-sans), sans-serif;
+    letter-spacing: -0.01em;
+    line-height: 1.2;
   }
   a {
     text-underline-offset: 0.2em;
@@ -164,21 +172,20 @@
 
 /* ---------- Signature pieces ---------- */
 
-/* Cards with a thick ink outline and a hard offset shadow, like a sticker.
-   The strong edges help low-vision users see where each element ends. */
+/* White panels with a clear edge, so low-vision users can see where each ends. */
 .sticker {
   background: var(--card);
-  border: 2px solid var(--ink);
-  border-radius: 1.25rem;
-  box-shadow: 4px 4px 0 var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px rgb(15 17 17 / 0.06);
 }
 .sticker-hover {
-  transition: transform 120ms ease, box-shadow 120ms ease;
+  transition: box-shadow 150ms ease, border-color 150ms ease;
 }
 .sticker-hover:hover,
 .sticker-hover:focus-within {
-  transform: translate(-2px, -2px);
-  box-shadow: 6px 6px 0 var(--ink);
+  border-color: #aab1bb;
+  box-shadow: 0 6px 18px rgb(15 17 17 / 0.12);
 }
 
 .eyebrow {
@@ -197,7 +204,7 @@
 /* Spoken-command chips: speech bubbles. */
 .bubble {
   position: relative;
-  border: 2px solid var(--ink);
+  border: 1px solid var(--input);
   border-radius: 1.1rem 1.1rem 1.1rem 0.25rem;
   background: var(--card);
 }
@@ -243,7 +250,7 @@
 }
 .orb[data-status="sleeping"],
 .orb[data-status="off"] {
-  background: #d9d0c1;
+  background: #c9ced6;
   box-shadow: none;
 }
 @keyframes orb-pulse {
@@ -283,6 +290,8 @@ html.large-text {
 
 html.high-contrast {
   --ink: #000000;
+  --navy: #000000;
+  --navy-2: #000000;
   --paper: #ffffff;
   --violet: #2400a8;
   --background: #ffffff;

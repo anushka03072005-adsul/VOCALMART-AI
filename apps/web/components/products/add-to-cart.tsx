@@ -50,9 +50,9 @@ export function AddToCart({ productId, productName, stock }: { productId: number
   }
 
   return (
-    <form onSubmit={onAdd} className="flex flex-wrap items-end gap-3">
+    <form onSubmit={onAdd} className="space-y-3">
       <div>
-        <label htmlFor="qty" className="block font-bold">
+        <label htmlFor="qty" className="block text-sm font-semibold">
           Quantity
         </label>
         <input
@@ -62,10 +62,10 @@ export function AddToCart({ productId, productName, stock }: { productId: number
           max={Math.min(stock, 100)}
           value={quantity}
           onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
-          className="h-13 w-24 rounded-xl border-2 border-ink bg-card px-3 text-lg"
+          className="h-11 w-24 rounded-lg border border-input bg-card px-3 text-lg shadow-sm"
         />
       </div>
-      <Button type="submit" size="lg" disabled={busy}>
+      <Button type="submit" size="lg" variant="secondary" disabled={busy} className="w-full">
         {busy ? "Adding…" : "Add to cart"}
       </Button>
       {error && (

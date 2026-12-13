@@ -21,7 +21,7 @@ import { useAnnouncer } from "@/components/providers/announcer";
 import { useAuth } from "@/components/providers/auth";
 import { useCart } from "@/components/providers/cart";
 import { usePreferences } from "@/components/providers/preferences";
-import { api, ApiError, errorMessage } from "@/lib/api";
+import { api, ApiError, errorMessage, isAbort, isTimeout } from "@/lib/api";
 import { spokenPrice } from "@/lib/format";
 import { getRecognition, normalise, referencedNumber, spokenDigits, yesNo, type Recognition } from "@/lib/speech";
 import type { Address, Cart, Order, PaymentMethod, ProductDetail, VoiceProduct, VoiceResponse } from "@/lib/types";
@@ -78,6 +78,24 @@ function shortAddress(a: Pick<Address, "label" | "address_line1" | "city">) {
   return `${a.label}: ${a.address_line1}, ${a.city}`;
 }
 
+const SIGN_IN_HELP = "Type your email and password, then press Enter.";
+
+const PAGES: { words: string; url: string; speech: string; needsAccount?: boolean }[] = [
+  { words: "account|my account|profile|my profile|my details|settings for my account", url: "/account", speech: "Your account page.", needsAccount: true },
+  { words: "sign in|signin|log in|login|sign in page|login page", url: "/login", speech: `Sign in page. ${SIGN_IN_HELP}` },
+  { words: "register|sign up|signup|create (an )?account|join", url: "/register", speech: "Create account page. Fill in your name, email and password." },
+  { words: "accessibility|accessibility settings|settings|voice settings|preferences|voice commands|commands page|help page", url: "/accessibility", speech: "Accessibility and voice settings. Say help to hear what you can say." },
+  { words: "all products|everything|the store|the shop|shop|store|catalog|catalogue", url: "/products", speech: "All products. Tell me what you're looking for, or say read the list." },
+];
+
+/** A page named on its own, with or without "go to", "open", "the" or "page". */
+function pageTarget(t: string) {
+  const m = t.match(/^(?:(?:please )?(?:go to|open|open up|take me to|bring me to|show me|show|visit|navigate to|switch to|i want to (?:go to|see))\s+)?(?:the |my )?(.+?)(?:\s+(?:page|section|screen|tab))?(?: please)?$/);
+  if (!m) return null;
+  const rest = m[1];
+  return PAGES.find((p) => new RegExp(`^(?:${p.words})$`).test(rest)) ?? null;
+}
+
 export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -110,6 +128,8 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const quietPageUntil = useRef(0);
   const logId = useRef(0);
   const busy = useRef(false);
+  // The command being worked on; a newer one cancels it instead of being ignored.
+  const inFlight = useRef<AbortController | null>(null);
   const spokeAt = useRef(0);
   // Late-bound callbacks, for handlers defined before the functions they call.
   const startServerEngineRef = useRef<() => Promise<void>>(async () => {});
@@ -250,7 +270,11 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       }, 1500);
       let res: VoiceResponse;
       try {
-        res = await api<VoiceResponse>("/voice/text", { body: { text, path, product_slug: slug } });
+        res = await api<VoiceResponse>("/voice/text", {
+          body: { text, path, product_slug: slug },
+          signal: inFlight.current?.signal,
+          timeoutMs: 15000,
+        });
       } finally {
         clearTimeout(cue);
       }
@@ -567,9 +591,25 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         say("You've signed out.");
         return;
       }
-      if (/^(go home|home|home page|start over|main page)$/.test(t)) {
+      if (/^((go|take me|bring me) (back )?(to )?(the )?)?(home|home page|homepage|main page|start)$|^start over$/.test(t)) {
         go("/");
         say("Home page. Tell me what you're looking for.");
+        return;
+      }
+
+      // Going to a page by name: "open my account", "take me to the sign in page".
+      const target = pageTarget(t);
+      if (target) {
+        const signedIn = !!deps.current.user;
+        if (target.needsAccount && !signedIn) {
+          go(`/login?next=${encodeURIComponent(target.url)}`);
+          say(`Please sign in first. I've opened the sign in page. ${SIGN_IN_HELP}`);
+        } else if ((target.url === "/login" || target.url === "/register") && signedIn) {
+          say("You're already signed in.");
+        } else {
+          go(target.url);
+          say(target.speech);
+        }
         return;
       }
 
@@ -647,37 +687,47 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   );
 
   const heard = useCallback(
-    async (raw: string) => {
+    async (raw: string, typed = false) => {
       const text = raw.trim();
       if (!text) return;
       const t = normalise(text);
 
-      // While we're talking, only listen for "stop" (barge-in); anything else is
-      // most likely our own voice coming back through the speakers.
-      if (speaking.current) {
-        if (/^(stop|quiet|cancel|enough|shut up|okay stop|ok stop|wait)\b/.test(t)) interrupt();
-        return;
-      }
-      if (Date.now() < ignoreUntil.current) return;
-      // Our own voice, picked up late: a long phrase we said a moment ago.
-      const recentlySpoke = Date.now() - spokeAt.current < 3000;
-      if (recentlySpoke && t.split(" ").length >= 5 && normalise(lastReply.current).includes(t)) return;
-
-      if (statusRef.current === "sleeping") {
-        if (WAKE.test(t)) {
-          setStatus("listening");
-          say("I'm listening.");
+      // Typed commands can't be our own voice coming back, so skip these checks.
+      if (!typed) {
+        // While we're talking, only listen for "stop" (barge-in); anything else is
+        // most likely our own voice coming back through the speakers.
+        if (speaking.current) {
+          if (/^(stop|quiet|cancel|enough|shut up|okay stop|ok stop|wait)\b/.test(t)) interrupt();
+          return;
         }
-        return;
+        if (Date.now() < ignoreUntil.current) return;
+        // Our own voice, picked up late: a long phrase we said a moment ago.
+        const recentlySpoke = Date.now() - spokeAt.current < 3000;
+        if (recentlySpoke && t.split(" ").length >= 5 && normalise(lastReply.current).includes(t)) return;
+
+        if (statusRef.current === "sleeping") {
+          if (WAKE.test(t)) {
+            setStatus("listening");
+            say("I'm listening.");
+          }
+          return;
+        }
       }
-      if (busy.current) return;
+      // A new command replaces one still waiting for the server.
+      inFlight.current?.abort();
+      const controller = new AbortController();
+      inFlight.current = controller;
       busy.current = true;
       addLog("you", text);
       setInterim("");
       try {
         await understand(text);
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
+        if (controller.signal.aborted || isAbort(err)) {
+          // Replaced by a newer command; that one does the talking.
+        } else if (isTimeout(err)) {
+          say("Sorry, the store is taking too long to answer. Please say that again.");
+        } else if (err instanceof ApiError && err.status === 401) {
           go(`/login?next=${encodeURIComponent(deps.current.pathname)}`);
           say("Please sign in first. I've opened the sign in page.");
         } else if (err instanceof ApiError && err.status === 429) {
@@ -690,8 +740,11 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
           say(`Sorry, something went wrong. ${errorMessage(err)}`);
         }
       } finally {
-        busy.current = false;
-        if (statusRef.current === "thinking") setStatus(resting());
+        if (inFlight.current === controller) {
+          inFlight.current = null;
+          busy.current = false;
+          if (statusRef.current === "thinking") setStatus(resting());
+        }
       }
     },
     [addLog, go, interrupt, resting, say, setStatus, understand],
@@ -727,12 +780,29 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       rec.continuous = true;
       rec.interimResults = true;
       rec.maxAlternatives = 1;
+      // Chrome waits a second or more of silence before it calls a phrase final.
+      // If the words haven't changed for a short pause, act on them straight away,
+      // then restart recognition so the same phrase isn't delivered again.
+      let settle: ReturnType<typeof setTimeout> | undefined;
       rec.onresult = (e) => {
         let partial = "";
+        clearTimeout(settle);
         for (let i = e.resultIndex; i < e.results.length; i++) {
           const r = e.results[i];
           if (r.isFinal) void heard(r[0].transcript);
           else partial += r[0].transcript;
+        }
+        if (partial.trim() && !speaking.current) {
+          settle = setTimeout(() => {
+            if (recognition.current !== rec || speaking.current) return;
+            void heard(partial);
+            setInterim("");
+            try {
+              rec.abort(); // onend restarts it
+            } catch {
+              /* not running */
+            }
+          }, 900);
         }
         if (!speaking.current && statusRef.current !== "sleeping") setInterim(partial);
         // Barge-in on interim results, so "stop" works without waiting for a pause.
@@ -915,7 +985,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
     (text: string) => {
       interrupt();
       if (statusRef.current === "sleeping") setStatus(wantListening.current ? "listening" : "off");
-      void heard(text);
+      void heard(text, true);
     },
     [heard, interrupt, setStatus],
   );

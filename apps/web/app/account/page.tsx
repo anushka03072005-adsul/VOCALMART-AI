@@ -51,7 +51,7 @@ export default function AccountPage() {
         {addresses.length === 0 && <p>No saved addresses yet.</p>}
         <ul className="space-y-2">
           {addresses.map((a) => (
-            <li key={a.id} className="rounded-xl border-2 border-ink bg-card p-4 flex flex-wrap items-center gap-3">
+            <li key={a.id} className="rounded-lg border border-input shadow-sm bg-card p-4 flex flex-wrap items-center gap-3">
               <div className="flex-1 min-w-60">
                 <p className="font-medium">{a.label}{a.is_default ? " (default)" : ""}</p>
                 <p className="text-muted-foreground">{formatAddress(a)}</p>

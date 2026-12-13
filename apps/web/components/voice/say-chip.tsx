@@ -9,7 +9,7 @@ export function SayChip({ phrase, className = "" }: { phrase: string; className?
     <button
       type="button"
       onClick={() => submit(phrase)}
-      className={`bubble sticker-hover px-4 py-2.5 text-left font-bold ${className}`}
+      className={`bubble bg-white px-3.5 py-2 text-left text-sm font-semibold text-ink shadow-sm hover:bg-[#fff6e0] ${className}`}
     >
       <span className="sr-only">Try saying: </span>“{phrase}”
     </button>

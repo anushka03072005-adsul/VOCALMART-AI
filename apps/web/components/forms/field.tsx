@@ -27,7 +27,7 @@ export function Field({ label, error, hint, className, id, required, ...props }:
         required={required}
         aria-invalid={error ? true : undefined}
         aria-describedby={[hintId, errorId].filter(Boolean).join(" ") || undefined}
-        className="h-11 w-full rounded-xl border-2 border-ink bg-card px-3 text-base aria-invalid:border-destructive"
+        className="h-11 w-full rounded-lg border border-input shadow-sm bg-card px-3 text-base aria-invalid:border-destructive"
         {...props}
       />
       {error && <p id={errorId} className="text-sm text-destructive">{error}</p>}

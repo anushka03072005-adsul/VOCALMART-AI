@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     intent_model_path: str = "ml_artifacts/intent_classifier.pt"
     # Load Whisper and the intent model at startup instead of on the first voice request.
     preload_models: bool = False
+    # Load the semantic-search language model (~700 MB with PyTorch) the first
+    # time a voice search finds nothing. Off by default: on small machines it
+    # pushes everything else into swap and slows the whole site down.
+    semantic_autoload: bool = False
 
     model_config = SettingsConfigDict(
         env_file=".env",
