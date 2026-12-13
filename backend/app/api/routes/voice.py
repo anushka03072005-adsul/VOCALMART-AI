@@ -22,6 +22,14 @@ class VoiceAction(BaseModel):
     url: str | None = None
 
 
+class VoiceProduct(BaseModel):
+    slug: str
+    name: str
+    price: str
+    spoken_price: str
+    in_stock: bool
+
+
 class VoiceResponse(BaseModel):
     transcript: str
     intent: str
@@ -29,6 +37,7 @@ class VoiceResponse(BaseModel):
     speech: str
     action: VoiceAction
     cart_updated: bool
+    products: list[VoiceProduct] = []
 
 
 class TextCommand(BaseModel):
@@ -45,6 +54,7 @@ def _respond(result) -> VoiceResponse:
         speech=result.speech,
         action=VoiceAction(**result.action),
         cart_updated=result.cart_updated,
+        products=[VoiceProduct(**p) for p in result.products],
     )
 
 

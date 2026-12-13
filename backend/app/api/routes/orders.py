@@ -10,7 +10,7 @@ router = APIRouter(prefix="/orders", tags=["orders"])
 @router.post("/checkout", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
 def checkout(payload: CheckoutRequest, user: CurrentUser, db: DB):
     try:
-        return order_service.checkout(db, user, payload.address_id)
+        return order_service.checkout(db, user, payload.address_id, payload.payment_method)
     except order_service.OrderError as e:
         code = status.HTTP_404_NOT_FOUND if "not found" in str(e) else status.HTTP_409_CONFLICT
         raise HTTPException(code, str(e))

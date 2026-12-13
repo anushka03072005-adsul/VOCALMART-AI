@@ -3,12 +3,13 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict
 
-from app.models.order import OrderStatus
+from app.models.order import OrderStatus, PaymentMethod
 from app.models.payment import PaymentStatus
 
 
 class CheckoutRequest(BaseModel):
     address_id: int
+    payment_method: PaymentMethod = PaymentMethod.ONLINE
 
 
 class OrderItemOut(BaseModel):
@@ -39,6 +40,7 @@ class OrderOut(BaseModel):
 
     order_number: str
     status: OrderStatus
+    payment_method: PaymentMethod
     subtotal: Decimal
     shipping_fee: Decimal
     total: Decimal

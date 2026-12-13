@@ -59,6 +59,12 @@ class VoiceResult:
     speech: str
     action: dict = field(default_factory=lambda: {"type": "none"})
     cart_updated: bool = False
+    # Search results, in the order they appear on the results page, so the
+    # assistant can follow up with "number two" or "next".
+    products: list[dict] = field(default_factory=list)
+
+
+RESULTS_READ_AT_ONCE = 3
 
 
 # ---------------- slot extraction ----------------
@@ -224,7 +230,7 @@ def _semantic_fallback(db: Session, text: str, slots: dict) -> dict | None:
             category_slug=slots["category"],
             min_price=slots["min_price"],
             max_price=slots["max_price"],
-            page_size=3,
+            page_size=12,
         )
         if page["total"]:
             slots["semantic"] = True
@@ -271,16 +277,31 @@ def process_command(db: Session, transcript: str, user: User | None, context: Vo
                 min_price=slots["min_price"],
                 max_price=slots["max_price"],
                 attributes=catalog.parse_attribute_filters(slots["attr"]),
-                page_size=3,
+                page_size=12,
             )
         except catalog.CatalogError:
             page = {"total": 0, "items": []}
         if page["total"] == 0 and slots["q"]:
             page = _semantic_fallback(db, text, slots) or page
         speech = _describe_search(slots, page["total"])
-        if page["items"]:
-            top = ", ".join(f"{p.name} at {format_price_spoken(p.price)}" for p in page["items"])
-            speech += f" Top results: {top}."
+        items = page["items"]
+        if items:
+            shown = items[:RESULTS_READ_AT_ONCE]
+            speech += " " + " ".join(
+                f"{n}: {p.name}, {format_price_spoken(p.price)}." for n, p in enumerate(shown, 1)
+            )
+            more = " or say next for more" if len(items) > len(shown) else ""
+            speech += f" Say a number to hear about one{more}."
+        result.products = [
+            {
+                "slug": p.slug,
+                "name": p.name,
+                "price": str(p.price),
+                "spoken_price": format_price_spoken(p.price),
+                "in_stock": p.in_stock,
+            }
+            for p in items
+        ]
         result.speech = speech
         result.action = {"type": "navigate", "url": _search_url(slots)}
 

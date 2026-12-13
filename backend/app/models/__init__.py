@@ -29,7 +29,7 @@ __all__ = [
     "ProductAttributeValue",
 ]
 from app.models.cart import Cart, CartItem
-from app.models.order import Order, OrderItem, OrderStatus
+from app.models.order import Order, OrderItem, OrderStatus, PaymentMethod
 from app.models.payment import Payment, PaymentStatus, WebhookEvent
 
 __all__ += [
@@ -38,6 +38,7 @@ __all__ += [
     "Order",
     "OrderItem",
     "OrderStatus",
+    "PaymentMethod",
     "Payment",
     "PaymentStatus",
     "WebhookEvent",

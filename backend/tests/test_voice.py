@@ -74,6 +74,14 @@ def test_search_command_with_category_and_price(client, catalog_data):
     assert r["intent"] == "search"
     assert r["action"]["url"] == "/products?category=electronics&max_price=30000"
     assert "Found 1 result" in r["speech"] and "Samsung Galaxy Smartphone" in r["speech"]
+    # Results come back numbered, matching the results page, for "number one" follow-ups.
+    assert "1: Samsung Galaxy Smartphone" in r["speech"] and "Say a number" in r["speech"]
+    assert [p["slug"] for p in r["products"]] == ["samsung-galaxy-smartphone"]
+    assert r["products"][0]["in_stock"] is True
+
+
+def test_non_search_commands_return_no_products(client, catalog_data):
+    assert say(client, "help")["products"] == []
 
 
 def test_search_command_free_text(client, catalog_data):

@@ -28,6 +28,11 @@ class OrderStatus(str, Enum):
     PAYMENT_FAILED = "PAYMENT_FAILED"
 
 
+class PaymentMethod(str, Enum):
+    ONLINE = "ONLINE"  # Razorpay
+    COD = "COD"  # cash on delivery
+
+
 class Order(Base):
     __tablename__ = "orders"
 
@@ -41,6 +46,12 @@ class Order(Base):
         default=OrderStatus.PENDING_PAYMENT,
         nullable=False,
         index=True,
+    )
+    payment_method: Mapped[PaymentMethod] = mapped_column(
+        SQLEnum(PaymentMethod, name="payment_method"),
+        default=PaymentMethod.ONLINE,
+        server_default=PaymentMethod.ONLINE.value,
+        nullable=False,
     )
     subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     shipping_fee: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
