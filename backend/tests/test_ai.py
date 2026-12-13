@@ -70,10 +70,21 @@ def test_semantic_search_finds_meaning_not_words(client, db, catalog_data, fake_
 
 def test_voice_search_uses_semantic_fallback(client, db, catalog_data, fake_embedder):
     semantic.index_all(db)
-    r = client.post("/api/voice/text", json={"text": "find a notebook computer"}).json()
+    # No product mentions both a laptop and "coding", so keyword search finds nothing.
+    r = client.post("/api/voice/text", json={"text": "find a notebook for coding"}).json()
     assert r["intent"] == "search"
     assert "Lenovo Laptop" in r["speech"]
     assert "semantic=true" in r["action"]["url"]
+
+
+def test_semantic_fallback_skipped_until_model_loaded(client, db, catalog_data, monkeypatch):
+    """A voice reply never waits for the language model to load."""
+    started = []
+    monkeypatch.setattr(embeddings, "warm_embedder_in_background", lambda: started.append(True))
+    embeddings.set_embedder(None)
+    r = client.post("/api/voice/text", json={"text": "find something for coding"}).json()
+    assert "Found 0 results" in r["speech"] and "semantic" not in r["action"]["url"]
+    assert started == [True]  # but it starts loading for next time
 
 
 def _png(color, size=(600, 600), square=True) -> bytes:

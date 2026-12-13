@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 
 import { ListenButton } from "@/components/a11y/listen-button";
 import { AddToCart } from "@/components/products/add-to-cart";
+import { isIllustration } from "@/components/products/product-card";
 import { SayChip } from "@/components/voice/say-chip";
 import { formatPrice } from "@/lib/format";
 import { serverGet } from "@/lib/server-api";
@@ -50,7 +51,8 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
               src={img.image_url}
               alt={img.alt_text || product.name}
               width={900}
-              height={700}
+              height={675}
+              unoptimized={isIllustration(img.image_url)}
               className="sticker w-full object-cover"
               priority={img.is_primary}
             />

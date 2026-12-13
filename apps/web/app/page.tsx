@@ -6,7 +6,7 @@ import { SayChip } from "@/components/voice/say-chip";
 import { serverGet } from "@/lib/server-api";
 import type { Category, ProductPage } from "@/lib/types";
 
-const TILE_COLORS = ["bg-mint", "bg-blush", "bg-sky", "bg-marigold"];
+const TILE_COLORS = ["bg-mint", "bg-blush", "bg-sky", "bg-[#ffe7ad]", "bg-[#f3d5ee]", "bg-[#e2efc6]"];
 
 const STEPS = [
   { title: "Press any key", body: "Or tap anywhere. That one press is the only one you need." },

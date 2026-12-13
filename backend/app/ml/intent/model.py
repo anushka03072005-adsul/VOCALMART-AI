@@ -1,35 +1,14 @@
-"""fastText-style intent classifier.
+"""fastText-style intent classifier: hashed n-grams (see featurize.py) averaged
+by an EmbeddingBag and classified by a small MLP. Trained with PyTorch; served
+with NumPy (see export_numpy and predictor.py)."""
 
-Text is turned into hashed n-gram ids (word unigrams, word bigrams and
-character trigrams), averaged by an EmbeddingBag and classified by a small MLP.
-Hashing needs no vocabulary file, and character trigrams give unseen or
-misspelled words (common in speech transcripts) useful features.
-"""
+from pathlib import Path
 
-import re
-import zlib
-
+import numpy as np
 import torch
 from torch import nn
 
-TOKEN_RE = re.compile(r"[a-z0-9']+")
-
-
-def tokenize(text: str) -> list[str]:
-    return TOKEN_RE.findall(text.lower())
-
-
-def features(text: str, num_buckets: int) -> list[int]:
-    words = tokenize(text)
-    grams = [f"w:{w}" for w in words]
-    grams += [f"b:{a}_{b}" for a, b in zip(words, words[1:])]
-    for w in words:
-        padded = f"<{w}>"
-        grams += [f"c:{padded[i:i + 3]}" for i in range(len(padded) - 2)]
-    if not grams:
-        grams = ["<empty>"]
-    # crc32 is stable across processes, unlike Python's hash().
-    return [zlib.crc32(g.encode()) % num_buckets for g in grams]
+from app.ml.intent.featurize import features, tokenize  # noqa: F401  (re-exported)
 
 
 class IntentClassifier(nn.Module):
@@ -56,3 +35,19 @@ class IntentClassifier(nn.Module):
             offsets.append(len(ids))
             ids.extend(features(t, self.num_buckets))
         return torch.tensor(ids, dtype=torch.long), torch.tensor(offsets, dtype=torch.long)
+
+
+def export_numpy(model: IntentClassifier, labels: list[str], path: Path, metrics: dict | None = None) -> None:
+    """Save the weights as plain arrays, so serving needs only NumPy."""
+    first, second = model.classifier[1], model.classifier[4]
+    np.savez_compressed(
+        path,
+        embedding=model.embedding.weight.detach().numpy().astype(np.float32),
+        w1=first.weight.detach().numpy(),
+        b1=first.bias.detach().numpy(),
+        w2=second.weight.detach().numpy(),
+        b2=second.bias.detach().numpy(),
+        labels=np.array(labels),
+        num_buckets=np.array(model.num_buckets),
+        held_out_accuracy=np.array((metrics or {}).get("held_out_accuracy", -1.0)),
+    )

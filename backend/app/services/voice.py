@@ -32,6 +32,15 @@ CATEGORY_SYNONYMS = {
     "clothes": "clothing", "apparel": "clothing", "shirts": "clothing", "t-shirts": "clothing",
     "footwear": "shoes", "sneakers": "shoes", "gadgets": "electronics", "phones": "electronics",
     "laptops": "electronics", "mobiles": "electronics",
+    "kitchen": "home-kitchen", "cookware": "home-kitchen", "home": "home-kitchen", "appliances": "home-kitchen",
+    "makeup": "beauty", "skincare": "beauty", "cosmetics": "beauty", "beauty": "beauty",
+    "bags": "bags-accessories", "accessories": "bags-accessories",
+}
+# Synonyms that only name a category; other synonyms ("laptops", "bags") are
+# also kept as search words.
+CATEGORY_ONLY_WORDS = {
+    "footwear", "clothes", "apparel", "gadgets", "kitchen", "cookware", "home", "appliances",
+    "makeup", "skincare", "cosmetics", "beauty", "accessories",
 }
 # Words that carry the command rather than the thing being searched for.
 COMMAND_WORDS = set(
@@ -41,6 +50,10 @@ COMMAND_WORDS = set(
     i'm am would like add put buy cart basket bag into remove delete take out from it this these
     them that one ones items item product products under below less than cheaper over above more
     expensive between and rupees rs inr price priced costing cost with
+    buy buying purchase order want wanted wanna get looking budget range that which so
+    show shows tell any some something good best nice new latest cheap affordable please
+    there here thing things kind type sort lot also too just only really very much spend
+    afford around about roughly approximately within range of my me us we our you your
     """.split()
 )
 
@@ -96,7 +109,12 @@ def extract_price(text: str) -> tuple[Decimal | None, Decimal | None, str]:
     if m:
         lo, hi = _parse_amount(m.group(1)), _parse_amount(m.group(2))
         t = t.replace(m.group(0), " ")
-    m = re.search(rf"(?:under|below|less than|cheaper than|within|up to|max(?:imum)?)\s+{AMOUNT}", t)
+    m = re.search(
+        rf"(?:under|below|less than|cheaper than|within|up to|upto|max(?:imum)?|not more than|no more than|"
+        rf"budget(?:\s+is|\s+of)?|(?:i\s+)?(?:can|could)\s+(?:only\s+)?(?:spend|afford)|"
+        rf"around|about|roughly|approximately|in the range of|range of)\s+(?:rs\.?\s*|inr\s*|rupees\s*)?{AMOUNT}",
+        t,
+    )
     if m:
         hi = _parse_amount(m.group(1))
         t = t.replace(m.group(0), " ")
@@ -104,6 +122,14 @@ def extract_price(text: str) -> tuple[Decimal | None, Decimal | None, str]:
     if m:
         lo = _parse_amount(m.group(1))
         t = t.replace(m.group(0), " ")
+    if lo is None and hi is None:
+        # "a laptop for 40000", "shoes at 2k": a plain amount is a budget, but only
+        # when it's clearly money, not "for 2 people".
+        m = re.search(rf"(?:for|at|of|costing)\s+(?:rs\.?\s*|inr\s*)?{AMOUNT}", t)
+        amount = _parse_amount(m.group(1)) if m else None
+        if amount is not None and amount >= 100:
+            hi = amount
+            t = t.replace(m.group(0), " ")
     return lo, hi, t
 
 
@@ -138,7 +164,7 @@ def extract_search(db: Session, text: str) -> dict:
         slug = CATEGORY_SYNONYMS.get(w) or name_to_slug.get(w) or (w if w in categories else None)
         if slug in categories:
             category = slug
-            if w in CATEGORY_SYNONYMS and w not in ("footwear", "clothes", "apparel", "gadgets"):
+            if w in CATEGORY_SYNONYMS and w not in CATEGORY_ONLY_WORDS:
                 continue  # "laptops" is also a useful search word
             words = [x for x in words if x != w]
             break
@@ -159,7 +185,7 @@ def extract_search(db: Session, text: str) -> dict:
             if attr_slug != "brand":  # brand names are also good search terms
                 words = [x for x in words if x != value.lower()]
 
-    query_words = [_singular(w) for w in words if w not in COMMAND_WORDS and not w.isdigit()]
+    query_words = list(dict.fromkeys(_singular(w) for w in words if w not in COMMAND_WORDS and not w.isdigit()))
     return {
         "q": " ".join(query_words) or None,
         "category": category,
@@ -186,9 +212,13 @@ def _search_url(slots: dict) -> str:
 
 
 def _describe_search(slots: dict, total: int) -> str:
+    category = slots["category"].replace("-", " and ") if slots["category"] else None
     what = slots["q"] or "products"
-    if slots["category"]:
-        what = f"{what} in {slots['category']}" if slots["q"] else slots["category"]
+    if category:
+        what = f"{what} in {category}" if slots["q"] else category
+    described = [a.split(":", 1)[1].replace("-", " ") for a in slots["attr"] if not a.startswith("brand:")]
+    if described:
+        what = f"{' '.join(described)} {what}"
     parts = [f"Found {total} {'result' if total == 1 else 'results'} for {what}"]
     if slots["max_price"] is not None:
         parts.append(f"under {format_price_spoken(slots['max_price'])}")
@@ -216,8 +246,18 @@ def _find_product(db: Session, text: str, context: VoiceContext):
 
 
 def _semantic_fallback(db: Session, text: str, slots: dict) -> dict | None:
-    """When no product contains the words, look for products with a similar meaning."""
+    """When no product contains the words, look for products with a similar meaning.
+
+    Loading the language model takes many seconds on a small machine, far too
+    long for someone waiting on a spoken reply. So this only runs once the model
+    is loaded; the first miss starts loading it in the background.
+    """
     try:
+        from app.ml.embeddings import embedder_ready, warm_embedder_in_background
+
+        if not embedder_ready():
+            warm_embedder_in_background()
+            return None
         from app.services.semantic import semantic_search
 
         ranked = semantic_search(db, slots["q"] or text)

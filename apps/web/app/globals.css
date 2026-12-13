@@ -226,8 +226,8 @@
 
 /* The voice orb: its glow follows the microphone level (--level, 0 to 1). */
 .orb {
+  /* Positioned by the element's own classes (absolute inset-0). */
   --level: 0;
-  position: relative;
   border-radius: 9999px;
   background: var(--marigold);
   border: 2px solid var(--ink);

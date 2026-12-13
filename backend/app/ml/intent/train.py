@@ -1,6 +1,9 @@
 """Train the voice intent classifier.
 
-    python -m app.ml.intent.train            # writes ml_artifacts/intent_classifier.pt
+    python -m app.ml.intent.train   # writes ml_artifacts/intent_classifier.pt and .npz
+
+The .npz copy holds the same weights as plain arrays; the API serves from it
+with NumPy, so answering a voice command never has to load PyTorch.
 """
 
 import argparse
@@ -12,7 +15,7 @@ from torch import nn
 
 from app.core.config import settings
 from app.ml.intent.dataset import HELD_OUT, INTENTS, generate
-from app.ml.intent.model import IntentClassifier
+from app.ml.intent.model import IntentClassifier, export_numpy
 
 
 def accuracy(model: IntentClassifier, data: list[tuple[str, str]]) -> float:
@@ -69,6 +72,7 @@ def train(output: Path, epochs: int = 12, seed: int = 7, verbose: bool = True) -
         },
         output,
     )
+    export_numpy(model, INTENTS, output.with_suffix(".npz"), metrics)
     if verbose:
         print(f"saved {output}  {metrics}")
     return metrics

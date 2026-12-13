@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
+const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 
 /** Fetch from the backend during server rendering. Returns null on 404. */
 export async function serverGet<T>(path: string): Promise<T | null> {

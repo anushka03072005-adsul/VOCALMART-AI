@@ -17,6 +17,7 @@ const STATUS_TEXT: Record<AssistantStatus, string> = {
 export function VoiceDock() {
   const { status, interim, log, level, start, stop, toggleSleep, submit, engine } = useAssistant();
   const [typing, setTyping] = useState(false);
+  const [history, setHistory] = useState(false);
   const [text, setText] = useState("");
   const orb = useRef<HTMLSpanElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -80,7 +81,7 @@ export function VoiceDock() {
             {interim ? (
               <p className="truncate text-lg italic text-paper/90">“{interim}”</p>
             ) : lastReply && active ? (
-              <p className="line-clamp-2 text-[0.95rem] leading-snug text-paper">
+              <p className="line-clamp-3 text-[0.95rem] leading-snug text-paper">
                 {lastYou && <span className="text-paper/70">You: “{lastYou.text}” · </span>}
                 {lastReply.text}
               </p>
@@ -92,6 +93,17 @@ export function VoiceDock() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {log.length > 0 && (
+              <button
+                type="button"
+                aria-expanded={history}
+                aria-controls="voice-history"
+                onClick={() => setHistory((v) => !v)}
+                className="hidden h-11 rounded-full border-2 border-paper/40 px-4 font-bold hover:border-paper md:block"
+              >
+                Conversation
+              </button>
+            )}
             <button
               type="button"
               aria-expanded={typing}
@@ -112,6 +124,29 @@ export function VoiceDock() {
             )}
           </div>
         </div>
+
+        {history && (
+          <ol
+            id="voice-history"
+            aria-label="Conversation so far"
+            className="max-h-72 space-y-2 overflow-y-auto border-t-2 border-paper/20 p-4"
+          >
+            {log.map((e) => (
+              <li key={e.id} className={e.who === "you" ? "text-right" : ""}>
+                <span
+                  className={
+                    e.who === "you"
+                      ? "inline-block max-w-[85%] rounded-2xl rounded-br-sm bg-marigold px-3 py-2 text-left text-ink"
+                      : "inline-block max-w-[85%] rounded-2xl rounded-bl-sm bg-paper/12 px-3 py-2"
+                  }
+                >
+                  <span className="sr-only">{e.who === "you" ? "You said: " : "VocaMart said: "}</span>
+                  {e.text}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
 
         {typing && (
           <form

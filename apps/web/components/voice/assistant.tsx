@@ -139,9 +139,11 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const say = useCallback(
-    (text: string, opts: { keepStatus?: boolean } = {}) => {
-      lastReply.current = text;
-      addLog("assistant", text);
+    (text: string, opts: { keepStatus?: boolean; transient?: boolean } = {}) => {
+      if (!opts.transient) {
+        lastReply.current = text;
+        addLog("assistant", text);
+      }
       const afterwards = opts.keepStatus ? statusRef.current : resting();
       if (deps.current.prefs.replyVia === "screen-reader") {
         // Let the user's screen reader voice it; estimate how long that takes so
@@ -242,7 +244,16 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       setStatus("thinking");
       const { pathname: path } = deps.current;
       const slug = productSlug ?? (path.startsWith("/products/") ? path.split("/")[2] : undefined);
-      const res = await api<VoiceResponse>("/voice/text", { body: { text, path, product_slug: slug } });
+      // Never leave someone in silence: if the server is slow, say so.
+      const cue = setTimeout(() => {
+        if (statusRef.current === "thinking") say("One moment.", { transient: true, keepStatus: true });
+      }, 1500);
+      let res: VoiceResponse;
+      try {
+        res = await api<VoiceResponse>("/voice/text", { body: { text, path, product_slug: slug } });
+      } finally {
+        clearTimeout(cue);
+      }
       if (res.cart_updated) await deps.current.refreshCart();
       if (res.products.length) {
         results.current = res.products;
@@ -669,6 +680,12 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         if (err instanceof ApiError && err.status === 401) {
           go(`/login?next=${encodeURIComponent(deps.current.pathname)}`);
           say("Please sign in first. I've opened the sign in page.");
+        } else if (err instanceof ApiError && err.status === 429) {
+          say("You're going a little fast for me. Please wait a few seconds and try again.");
+        } else if (err instanceof ApiError && err.status >= 500) {
+          say("Sorry, the store's server didn't answer in time. Please say that again.");
+        } else if (err instanceof TypeError) {
+          say("I can't reach the store right now. Check your internet connection and try again.");
         } else {
           say(`Sorry, something went wrong. ${errorMessage(err)}`);
         }

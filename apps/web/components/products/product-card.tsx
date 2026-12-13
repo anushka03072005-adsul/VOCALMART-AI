@@ -10,6 +10,11 @@ import type { ProductListItem } from "@/lib/types";
  * talk about the same product. The data attributes let the assistant read the
  * list on screen.
  */
+/** Built-in SVG illustrations are tiny and served as-is; photos go through the optimiser. */
+export function isIllustration(url: string) {
+  return url.startsWith("/") && url.endsWith(".svg");
+}
+
 export function ProductCard({
   product,
   number,
@@ -35,6 +40,7 @@ export function ProductCard({
             alt=""
             width={480}
             height={360}
+            unoptimized={isIllustration(product.primary_image.image_url)}
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
         ) : null}

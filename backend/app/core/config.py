@@ -7,9 +7,9 @@ class Settings(BaseSettings):
 
     database_url: str = (
         "postgresql+psycopg://vocamart:vocamart_dev_password"
-        "@localhost:5432/vocamart"
+        "@127.0.0.1:5432/vocamart"
     )
-    redis_url: str = "redis://localhost:6379/0"
+    redis_url: str = "redis://127.0.0.1:6379/0"
 
     # Background jobs: set false to skip queueing (e.g. tests, or no worker running).
     enqueue_tasks: bool = True

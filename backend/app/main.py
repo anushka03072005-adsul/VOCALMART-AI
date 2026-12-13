@@ -1,4 +1,5 @@
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response, status
@@ -31,6 +32,25 @@ def _preload_models() -> None:
     log.info("Voice models loaded")
 
 
+def _warm_up() -> None:
+    """Do the slow first-time work before anyone is waiting on it: open a pooled
+    database connection, run a catalog search, and load the intent model."""
+    try:
+        from app.db.database import SessionLocal
+        from app.services import catalog
+
+        with SessionLocal() as db:
+            catalog.search_products(db, q="warm up", page_size=1)
+    except Exception:
+        log.warning("Database warm-up failed", exc_info=True)
+    try:
+        from app.ml.intent.predictor import get_predictor
+
+        get_predictor()
+    except Exception:
+        log.warning("Couldn't preload the intent model; it will load on first use", exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     problems = settings.production_problems()
@@ -40,6 +60,10 @@ async def lifespan(_: FastAPI):
         log.debug("Development setting: %s", problem)
     if settings.preload_models:
         await run_in_threadpool(_preload_models)
+    else:
+        # In the background, so start-up isn't delayed but the first visitor
+        # doesn't pay for it either.
+        threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
     yield
 
 

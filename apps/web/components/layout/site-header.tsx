@@ -14,6 +14,9 @@ const NAV = [
   { href: "/products?category=clothing", label: "Clothing" },
   { href: "/products?category=shoes", label: "Shoes" },
   { href: "/products?category=electronics", label: "Electronics" },
+  { href: "/products?category=home-kitchen", label: "Home & Kitchen" },
+  { href: "/products?category=beauty", label: "Beauty" },
+  { href: "/products?category=bags-accessories", label: "Bags & Accessories" },
 ];
 
 export function Logo({ className }: { className?: string }) {

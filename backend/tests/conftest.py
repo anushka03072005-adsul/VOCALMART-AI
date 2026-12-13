@@ -98,6 +98,9 @@ def auth_header(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+TEST_PRODUCTS = {"nike-running-shoes", "cotton-casual-t-shirt", "samsung-galaxy-smartphone", "lenovo-laptop"}
+
+
 @pytest.fixture()
 def catalog_data(db):
     from app.db.seed.catalog import (
@@ -106,15 +109,20 @@ def catalog_data(db):
         seed_categories,
         seed_category_attributes,
     )
+    from app.core.text import slugify
+    from app.db.seed.catalog_data import PRODUCTS
     from app.db.seed.products import seed_product_attributes, seed_product_images, seed_products
+
+    # A small, fixed catalog, so tests don't change when the demo catalog grows.
+    products = [p for p in PRODUCTS if slugify(p[1]) in TEST_PRODUCTS]
 
     seed_categories(db)
     seed_attribute_definitions(db)
     seed_category_attributes(db)
     seed_attribute_values(db)
-    seed_products(db)
-    seed_product_attributes(db)
-    seed_product_images(db)
+    seed_products(db, products)
+    seed_product_attributes(db, products)
+    seed_product_images(db, products)
     from app.models import Product
 
     return {p.slug: p for p in db.query(Product).all()}
