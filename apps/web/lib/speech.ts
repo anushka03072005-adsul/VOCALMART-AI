@@ -3,6 +3,9 @@
 export interface RecognitionResult {
   readonly isFinal: boolean;
   readonly 0: { transcript: string; confidence: number };
+  /** Number of alternative guesses (maxAlternatives). */
+  readonly length: number;
+  readonly [index: number]: { transcript: string; confidence: number };
 }
 
 export interface RecognitionEvent extends Event {
@@ -42,7 +45,8 @@ export function normalise(text: string): string {
   return text
     .toLowerCase()
     .replace(/[‘’]/g, "'")
-    .replace(/[^\p{L}\p{N}\s@.']/gu, " ")
+    // Keep letters, combining marks (Hindi and Marathi vowel signs) and digits.
+    .replace(/[^\p{L}\p{M}\p{N}\s@.']/gu, " ")
     .replace(/(^|\s)'+|'+(?=\s|$)/g, " ")
     .replace(/\.(?=\s|$)/g, " ")
     .replace(/\s+/g, " ")
@@ -87,10 +91,15 @@ export function spokenDigits(text: string): string {
   const map: Record<string, string> = {
     zero: "0", oh: "0", o: "0", one: "1", two: "2", three: "3", four: "4", five: "5",
     six: "6", seven: "7", eight: "8", nine: "9", double: "double", triple: "triple",
+    // Hindi and Marathi.
+    शून्य: "0", ज़ीरो: "0", जीरो: "0", एक: "1", दो: "2", दोन: "2", तीन: "3", चार: "4", पांच: "5", पाँच: "5",
+    पाच: "5", छह: "6", छः: "6", छे: "6", सहा: "6", सात: "7", आठ: "8", नौ: "9", नऊ: "9",
+    डबल: "double", ट्रिपल: "triple",
   };
   const out: string[] = [];
   let repeat = 1;
-  for (const w of normalise(text).split(" ")) {
+  const ascii = text.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+  for (const w of normalise(ascii).split(" ")) {
     const v = map[w] ?? (/^\d+$/.test(w) ? w : null);
     if (v === "double") repeat = 2;
     else if (v === "triple") repeat = 3;

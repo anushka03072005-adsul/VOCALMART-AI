@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { useAnnouncer } from "@/components/providers/announcer";
 import { usePreferences } from "@/components/providers/preferences";
+import { LANGUAGES } from "@/lib/voice-language";
 
 export function PreferencesForm() {
   const { prefs, setPref } = usePreferences();
@@ -22,6 +23,27 @@ export function PreferencesForm() {
             Shows the “press any key to start” screen. You can always start with Alt + V or the orb at the bottom.
           </p>
         </div>
+      </div>
+
+      <div>
+        <p id="p-lang-label" className="font-bold">Voice language</p>
+        <div role="radiogroup" aria-labelledby="p-lang-label" className="mt-2 flex flex-wrap gap-4">
+          {LANGUAGES.map((l) => (
+            <label key={l.code} className="flex items-center gap-2" lang={l.speech}>
+              <input type="radio" name="p-lang" className="size-5 accent-ink" checked={prefs.language === l.code}
+                onChange={() => {
+                  setPref("language", l.code);
+                  setPref("languageChosen", true);
+                }} />
+              {l.native}
+              {l.code !== "en" && <span className="text-muted-foreground" lang="en">({l.name})</span>}
+            </label>
+          ))}
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Takes effect the next time voice shopping starts. While talking, you can also say “change language”,
+          “हिंदी में बात करो” or “मराठीत बोला”.
+        </p>
       </div>
 
       <div>

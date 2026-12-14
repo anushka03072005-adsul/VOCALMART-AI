@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { usePreferences } from "@/components/providers/preferences";
+import { LANGUAGES, type Lang } from "@/lib/voice-language";
 
 import { useAssistant } from "./assistant";
 import { MicIcon } from "./voice-dock";
@@ -40,7 +41,7 @@ export function VoiceGate() {
     const begin = (e: Event) => {
       // Tab and modifier keys move around the screen; the skip buttons do their own thing.
       if (e instanceof KeyboardEvent && ["Tab", "Shift", "Alt", "Control", "Meta", "CapsLock"].includes(e.key)) return;
-      if ((e.target as HTMLElement | null)?.closest("[data-gate-skip]")) return;
+      if ((e.target as HTMLElement | null)?.closest("[data-gate-skip], [data-gate-lang]")) return;
       e.preventDefault();
       window.removeEventListener("keydown", begin, { capture: true });
       window.removeEventListener("pointerdown", begin, { capture: true });
@@ -57,6 +58,12 @@ export function VoiceGate() {
   }, [open, start]);
 
   if (!open) return null;
+
+  function startIn(lang: Lang) {
+    setOpen(false);
+    sessionStorage.setItem("vocamart:gate-dismissed", "1");
+    start(lang);
+  }
 
   function skip(remember: boolean) {
     setOpen(false);
@@ -87,6 +94,25 @@ export function VoiceGate() {
         </h1>
         <p id="gate-desc" className="mx-auto mt-5 max-w-xl text-xl text-paper/90 sm:text-2xl">
           Press any key, or tap anywhere, to start shopping with your voice. After that, no more clicking.
+        </p>
+        <div role="group" aria-label="Or choose a language to start in" className="mt-8 flex flex-wrap justify-center gap-3">
+          {LANGUAGES.map((l) => (
+            <button
+              key={l.code}
+              type="button"
+              data-gate-lang
+              lang={l.speech}
+              aria-pressed={prefs.languageChosen && prefs.language === l.code}
+              onClick={() => startIn(l.code)}
+              className="h-14 min-w-36 rounded-full bg-paper px-6 text-lg font-extrabold text-ink hover:bg-marigold aria-pressed:bg-marigold"
+            >
+              {l.native}
+              {l.code !== "en" && <span className="sr-only"> ({l.name})</span>}
+            </button>
+          ))}
+        </div>
+        <p className="mt-3 text-base text-paper/80">
+          English, हिन्दी, मराठी: you can also say “change language” at any time.
         </p>
         <div className="mt-10 flex flex-wrap justify-center gap-3 text-base">
           <button

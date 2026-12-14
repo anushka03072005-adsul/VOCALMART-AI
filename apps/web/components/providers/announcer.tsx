@@ -2,6 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
+import { speechLang, type Lang } from "@/lib/voice-language";
+
 import { usePreferences } from "./preferences";
 
 type Politeness = "polite" | "assertive";
@@ -13,6 +15,8 @@ interface AnnounceOptions {
 }
 
 interface SpeakOptions {
+  /** Speak in this language instead of the shopper's chosen one. */
+  lang?: Lang;
   onStart?: () => void;
   onEnd?: () => void;
 }
@@ -30,14 +34,25 @@ interface Ctx {
 
 const AnnouncerContext = createContext<Ctx | null>(null);
 
-/** Prefer an Indian English voice, then any English one. */
-function pickVoice(): SpeechSynthesisVoice | undefined {
+/**
+ * A voice for the language: an Indian English voice for English; for Hindi and
+ * Marathi the natural (online) voices Edge offers, then any. Few browsers have a
+ * Marathi voice, and a Hindi one reads Marathi (same script) well enough.
+ */
+function pickVoice(lang: Lang): SpeechSynthesisVoice | undefined {
   const voices = window.speechSynthesis.getVoices();
-  return (
-    voices.find((v) => v.lang === "en-IN") ??
-    voices.find((v) => v.lang.startsWith("en") && /natural|online/i.test(v.name)) ??
-    voices.find((v) => v.lang.startsWith("en"))
-  );
+  const find = (code: string) =>
+    voices.find((v) => v.lang.replace("_", "-") === code && /natural|online/i.test(v.name)) ??
+    voices.find((v) => v.lang.replace("_", "-") === code);
+  if (lang === "en") {
+    return (
+      voices.find((v) => v.lang === "en-IN") ??
+      voices.find((v) => v.lang.startsWith("en") && /natural|online/i.test(v.name)) ??
+      voices.find((v) => v.lang.startsWith("en"))
+    );
+  }
+  if (lang === "mr") return find("mr-IN") ?? find("hi-IN");
+  return find("hi-IN");
 }
 
 export function AnnouncerProvider({ children }: { children: React.ReactNode }) {
@@ -68,7 +83,8 @@ export function AnnouncerProvider({ children }: { children: React.ReactNode }) {
       const token = ++speakToken.current;
       // Sentence by sentence: Chrome silently stops utterances longer than about
       // 15 seconds, and short pieces let "stop" cut in sooner.
-      const parts = text.match(/[^.!?]+[.!?]*\s*/g)?.map((x) => x.trim()).filter(Boolean) ?? [text];
+      const lang = options.lang ?? prefs.language;
+      const parts = text.match(/[^.!?।]+[.!?।]*\s*/g)?.map((x) => x.trim()).filter(Boolean) ?? [text];
       let finished = false;
       const finish = () => {
         if (finished) return;
@@ -83,8 +99,8 @@ export function AnnouncerProvider({ children }: { children: React.ReactNode }) {
         if (i >= parts.length) return finish();
         const utterance = new SpeechSynthesisUtterance(parts[i]);
         utterance.rate = prefs.speechRate;
-        utterance.lang = "en-IN";
-        const voice = pickVoice();
+        utterance.lang = lang === "mr" && !pickVoice("mr")?.lang.startsWith("mr") ? "hi-IN" : speechLang(lang);
+        const voice = pickVoice(lang);
         if (voice) utterance.voice = voice;
         let done = false;
         // Browsers sometimes never fire onend; don't wait forever.
@@ -104,7 +120,7 @@ export function AnnouncerProvider({ children }: { children: React.ReactNode }) {
       };
       sayPart(0);
     },
-    [prefs.speechRate],
+    [prefs.speechRate, prefs.language],
   );
 
   const stopSpeaking = useCallback(() => {

@@ -86,7 +86,7 @@ export function SiteHeader() {
             />
             <button
               type="button"
-              onClick={start}
+              onClick={() => start()}
               disabled={status !== "off"}
               className="absolute right-[4.75rem] top-1 grid size-10 place-items-center rounded-md text-ink hover:bg-muted disabled:text-success"
             >

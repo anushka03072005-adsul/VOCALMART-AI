@@ -58,7 +58,7 @@ export function VoiceDock() {
           <button
             type="button"
             id="voice-command-button"
-            onClick={active ? toggleSleep : start}
+            onClick={() => (active ? toggleSleep() : start())}
             aria-keyshortcuts="Alt+V"
             aria-pressed={status === "listening" || status === "speaking"}
             className="relative grid size-14 shrink-0 place-items-center rounded-full focus-visible:outline-offset-4"

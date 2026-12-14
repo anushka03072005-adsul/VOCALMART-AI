@@ -22,9 +22,10 @@ import { useAuth } from "@/components/providers/auth";
 import { useCart } from "@/components/providers/cart";
 import { usePreferences } from "@/components/providers/preferences";
 import { api, ApiError, errorMessage, isAbort, isTimeout } from "@/lib/api";
-import { spokenPrice } from "@/lib/format";
 import { getRecognition, normalise, referencedNumber, spokenDigits, yesNo, type Recognition } from "@/lib/speech";
 import type { Address, Cart, Order, PaymentMethod, ProductDetail, VoiceProduct, VoiceResponse } from "@/lib/types";
+import { bestGuess, languageRequest, speechLang, toCommand, wantsLanguageMenu, type Lang } from "@/lib/voice-language";
+import { ADDRESS_LABELS, messages, sayPrice } from "@/lib/voice-messages";
 import { toWav16k } from "@/lib/wav";
 
 export type AssistantStatus = "off" | "starting" | "listening" | "sleeping" | "thinking" | "speaking";
@@ -42,7 +43,8 @@ interface Ctx {
   log: LogEntry[];
   /** 0–1 microphone level, for the visual indicator. */
   level: React.RefObject<number>;
-  start: () => void;
+  /** Start voice shopping; with a language, skip asking which one. */
+  start: (lang?: Lang) => void;
   stop: () => void;
   toggleSleep: () => void;
   submit: (text: string) => void;
@@ -52,12 +54,10 @@ const AssistantContext = createContext<Ctx | null>(null);
 
 const READ_AT_ONCE = 3;
 
-const HELP =
-  "You can say things like: show me shoes under 3000. Number two. Next. Add it to my cart. " +
-  "What's in my cart. Checkout. My orders. Where am I. Repeat. Go back. " +
-  "Say stop to interrupt me, and stop listening when you want a break.";
-
-const WAKE = /\b(hey|hi|hello|ok|okay)?\s*(voca ?mart|vocal ?mart|voca)\b|\b(wake up|start listening|resume|i'?m back)\b/;
+const WAKE =
+  /\b(hey|hi|hello|ok|okay)?\s*(voca ?mart|vocal ?mart|voca)\b|\b(wake up|start listening|resume|i'?m back)\b|वोका|वोकामार्ट|वोकमार्ट|सुनो|सुनिए|ऐका|उठो/;
+// "Stop" while the assistant is talking, in any of the three languages.
+const BARGE_IN = /^\s*(stop|quiet|cancel|enough|shut up|okay stop|ok stop|wait|रुको|रुकिए|बस|चुप|थांबा|थांब|पुरे)/i;
 
 /** A dialog step that gets first refusal on whatever the user says next. */
 interface Dialog {
@@ -70,22 +70,18 @@ function spell(code: string) {
   return code.split("").join(" ");
 }
 
-function plural(n: number, word: string) {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
-}
-
 function shortAddress(a: Pick<Address, "label" | "address_line1" | "city">) {
   return `${a.label}: ${a.address_line1}, ${a.city}`;
 }
 
-const SIGN_IN_HELP = "Type your email and password, then press Enter.";
+type PageSpeech = "pageAccount" | "pageSignIn" | "pageRegister" | "pageSettings" | "pageAll";
 
-const PAGES: { words: string; url: string; speech: string; needsAccount?: boolean }[] = [
-  { words: "account|my account|profile|my profile|my details|settings for my account", url: "/account", speech: "Your account page.", needsAccount: true },
-  { words: "sign in|signin|log in|login|sign in page|login page", url: "/login", speech: `Sign in page. ${SIGN_IN_HELP}` },
-  { words: "register|sign up|signup|create (an )?account|join", url: "/register", speech: "Create account page. Fill in your name, email and password." },
-  { words: "accessibility|accessibility settings|settings|voice settings|preferences|voice commands|commands page|help page", url: "/accessibility", speech: "Accessibility and voice settings. Say help to hear what you can say." },
-  { words: "all products|everything|the store|the shop|shop|store|catalog|catalogue", url: "/products", speech: "All products. Tell me what you're looking for, or say read the list." },
+const PAGES: { words: string; url: string; speech: PageSpeech; needsAccount?: boolean }[] = [
+  { words: "account|my account|profile|my profile|my details|settings for my account", url: "/account", speech: "pageAccount", needsAccount: true },
+  { words: "sign in|signin|log in|login|sign in page|login page", url: "/login", speech: "pageSignIn" },
+  { words: "register|sign up|signup|create (an )?account|join", url: "/register", speech: "pageRegister" },
+  { words: "accessibility|accessibility settings|settings|voice settings|preferences|voice commands|commands page|help page", url: "/accessibility", speech: "pageSettings" },
+  { words: "all products|everything|the store|the shop|shop|store|catalog|catalogue", url: "/products", speech: "pageAll" },
 ];
 
 /** A page named on its own, with or without "go to", "open", "the" or "page". */
@@ -101,8 +97,14 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const { refresh: refreshCart } = useCart();
-  const { prefs } = usePreferences();
+  const { prefs, setPref } = usePreferences();
   const { speak, stopSpeaking, setAssistantSink } = useAnnouncer();
+  // The language in use, updated at once when the shopper switches.
+  const langRef = useRef<Lang>(prefs.language);
+  const m = useCallback(() => messages(langRef.current), []);
+  const money = useCallback((amount: string | number) => sayPrice(amount, langRef.current), []);
+  // Shop words from the catalog, for choosing between the recogniser's guesses.
+  const vocabulary = useRef<Set<string>>(new Set());
 
   const [status, setStatusState] = useState<AssistantStatus>("off");
   const [engine, setEngine] = useState<"browser" | "server" | null>(null);
@@ -138,6 +140,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     deps.current = { router, pathname, user, logout, refreshCart, prefs };
+    langRef.current = prefs.language;
   }, [router, pathname, user, logout, refreshCart, prefs]);
 
   const setStatus = useCallback((s: AssistantStatus) => {
@@ -177,6 +180,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       speaking.current = true;
       setStatus("speaking");
       speak(text, {
+        lang: langRef.current,
         onEnd: () => {
           speaking.current = false;
           spokeAt.current = Date.now();
@@ -212,7 +216,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         slug: el.dataset.productSlug!,
         name: el.dataset.productName ?? "",
         price: el.dataset.productPrice ?? "0",
-        spoken_price: spokenPrice(el.dataset.productPrice ?? "0"),
+        spoken_price: sayPrice(el.dataset.productPrice ?? "0", langRef.current),
         in_stock: el.dataset.productInStock === "true",
       }));
     }
@@ -222,22 +226,37 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const readResults = useCallback(
     (from: number) => {
       const list = currentList();
+      const msg = m();
       if (!list.length) {
-        say("There's no list to read yet. Tell me what you're looking for, like show me running shoes.");
+        say(msg.noList);
         return;
       }
       if (from >= list.length) {
-        say(`That's all ${plural(list.length, "result")}. Say a number to hear about one, or search for something else.`);
+        say(msg.allRead(list.length));
         return;
       }
       const chunk = list.slice(from, from + READ_AT_ONCE);
       offset.current = from + chunk.length;
-      const lines = chunk.map((p, i) => `${from + i + 1}: ${p.name}, ${p.spoken_price}${p.in_stock ? "" : ", out of stock"}.`);
-      const more = offset.current < list.length ? " Say next for more." : " That's the last of them.";
-      say(`${lines.join(" ")} Say a number to hear about one.${more}`);
+      const lines = chunk.map((p, i) => `${from + i + 1}: ${p.name}, ${p.spoken_price}${p.in_stock ? "" : `, ${msg.outOfStockShort}`}.`);
+      const more = offset.current < list.length ? msg.sayNextForMore : msg.lastOfThem;
+      say(`${lines.join(" ")} ${msg.pickNumber} ${more}`);
     },
-    [currentList, say],
+    [currentList, m, say],
   );
+
+  /** A product described in the shopper's language (the server writes it). */
+  const describe = useCallback(async (p: ProductDetail): Promise<string> => {
+    if (langRef.current === "en") return p.accessible_description;
+    try {
+      const res = await api<VoiceResponse>("/voice/text", {
+        body: { text: "describe it", path: `/products/${p.slug}`, product_slug: p.slug, lang: langRef.current },
+        timeoutMs: 8000,
+      });
+      return res.speech || p.accessible_description;
+    } catch {
+      return p.accessible_description;
+    }
+  }, []);
 
   const openProduct = useCallback(
     async (slug: string, index: number) => {
@@ -246,13 +265,12 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       setStatus("thinking");
       try {
         const p = await api<ProductDetail>(`/products/${slug}`);
-        const action = p.in_stock ? "Say add to cart to buy it" : "It's out of stock";
-        say(`${p.accessible_description} ${action}, or say next to hear the next product.`);
+        say(`${await describe(p)} ${m().productAction(p.in_stock)}`);
       } catch (err) {
         say(errorMessage(err));
       }
     },
-    [go, say, setStatus],
+    [describe, go, m, say, setStatus],
   );
 
   // ---------------------------------------------------------------- server
@@ -266,12 +284,12 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       const slug = productSlug ?? (path.startsWith("/products/") ? path.split("/")[2] : undefined);
       // Never leave someone in silence: if the server is slow, say so.
       const cue = setTimeout(() => {
-        if (statusRef.current === "thinking") say("One moment.", { transient: true, keepStatus: true });
+        if (statusRef.current === "thinking") say(m().oneMoment, { transient: true, keepStatus: true });
       }, 1500);
       let res: VoiceResponse;
       try {
         res = await api<VoiceResponse>("/voice/text", {
-          body: { text, path, product_slug: slug },
+          body: { text, path, product_slug: slug, lang: langRef.current },
           signal: inFlight.current?.signal,
           timeoutMs: 15000,
         });
@@ -292,25 +310,23 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       if (url && url !== path) go(url === "/login" ? `/login?next=${encodeURIComponent(path)}` : url);
       say(res.speech);
     },
-    [go, say, setStatus],
+    [go, m, say, setStatus],
   );
 
   // ---------------------------------------------------------------- checkout
 
   const startCheckout = useCallback(async () => {
     const { user: u, pathname: path } = deps.current;
+    const msg = m();
     if (!u) {
       go(`/login?next=${encodeURIComponent("/checkout")}`);
-      say(
-        "You need to be signed in to check out. I've opened the sign in page. " +
-          "Once you're signed in, say checkout again.",
-      );
+      say(msg.checkoutSignIn);
       return;
     }
     setStatus("thinking");
     const [cart, addresses] = await Promise.all([api<Cart>("/cart"), api<Address[]>("/users/me/addresses")]);
     if (!cart.items.length) {
-      say("Your cart is empty, so there's nothing to check out yet. Tell me what you'd like to buy.");
+      say(msg.cartEmptyCheckout);
       return;
     }
     if (path !== "/checkout") go("/checkout");
@@ -318,23 +334,23 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
     const items =
       cart.items.length <= 3
         ? cart.items.map((i) => `${i.quantity} ${i.product.name}`).join(", ")
-        : plural(cart.item_count, "item");
-    const shipping = Number(cart.shipping_fee) === 0 ? "with free delivery" : `including ${spokenPrice(cart.shipping_fee)} delivery`;
-    const summary = `You're buying ${items}. The total is ${spokenPrice(cart.total)}, ${shipping}.`;
+        : msg.items(cart.item_count);
+    const shipping = Number(cart.shipping_fee) === 0 ? msg.freeDelivery : msg.deliveryFee(money(cart.shipping_fee));
+    const summary = msg.summary(items, money(cart.total), shipping);
 
     let address: Address | null = addresses.find((a) => a.is_default) ?? addresses[0] ?? null;
     let method: PaymentMethod = "COD";
 
     const confirm = () => {
-      const how = method === "COD" ? "paying cash on delivery" : "paying online";
+      const how = method === "COD" ? msg.payCod : msg.payOnline;
       dialog.current = {
         name: "confirm",
-        help: "Say yes to place the order, or no to cancel.",
+        help: msg.confirmHelp,
         handle: async (t) => {
           const answer = yesNo(t);
           if (answer === "no") {
             dialog.current = null;
-            say("Okay, I haven't placed the order. Your cart is saved.");
+            say(msg.notPlaced);
             return true;
           }
           if (answer !== "yes") return false;
@@ -347,25 +363,20 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
             await deps.current.refreshCart();
             go(`/orders/${order.order_number}`);
             const ref = spell(order.order_number.slice(-6));
-            say(
-              method === "COD"
-                ? `Your order is placed! The order number ends in ${ref}. Please keep ${spokenPrice(order.total)} ready to pay in cash when it arrives. Say my orders any time to hear about it.`
-                : `Your order is placed, and your items are reserved for 30 minutes. The order number ends in ${ref}. ` +
-                    "Online payment opens Razorpay's secure window, which isn't voice controlled, so use the Pay button with your screen reader or ask someone to help.",
-            );
+            say(method === "COD" ? msg.placedCod(ref, money(order.total)) : msg.placedOnline(ref));
           } catch (err) {
-            say(`I couldn't place the order. ${errorMessage(err)}`);
+            say(msg.orderFailed(errorMessage(err)));
           }
           return true;
         },
       };
-      say(`To confirm: ${items}, ${spokenPrice(cart.total)}, ${how}, delivered to ${shortAddress(address!)}. Shall I place the order? Say yes or no.`);
+      say(msg.confirm(items, money(cart.total), how, shortAddress(address!)));
     };
 
     const askPayment = (intro = "") => {
       dialog.current = {
         name: "payment",
-        help: "Say cash on delivery, or pay online. You can also say new address.",
+        help: msg.paymentHelp,
         handle: (t) => {
           if (/\b(new|different|another|change)\b.*\baddress\b/.test(t)) {
             askAddress(() => askPayment());
@@ -374,7 +385,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
           const other = addresses.find((a) => t.includes(a.label.toLowerCase()));
           if (other && !/\b(cash|online)\b/.test(t)) {
             address = other;
-            askPayment(`Okay, delivering to ${shortAddress(other)}.`);
+            askPayment(msg.deliveringTo(shortAddress(other)));
             return true;
           }
           if (/\b(cash|cod|c o d|on delivery|when it arrives)\b/.test(t)) method = "COD";
@@ -384,25 +395,24 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
           return true;
         },
       };
-      const others = addresses.length > 1 ? ` Or say the name of another saved address, like ${addresses.find((a) => a.id !== address!.id)!.label}.` : "";
-      say(
-        `${intro} ${intro ? "" : summary} Delivering to ${shortAddress(address!)}. ` +
-          `How would you like to pay: cash on delivery, or online?${others}`,
-      );
+      const others = addresses.length > 1 ? msg.otherAddress(addresses.find((a) => a.id !== address!.id)!.label) : "";
+      say(`${intro} ${intro ? "" : summary} ${msg.askPayment(shortAddress(address!), others)}`.trim());
     };
 
     const askAddress = (then: () => void, intro = "") => {
-      const fields: { key: keyof Address; label: string; q: string; parse?: (s: string) => string; check?: (v: string) => string | null }[] = [
-        { key: "address_line1", label: "street", q: "What's the house number and street?" },
-        { key: "city", label: "city", q: "Which city?" },
-        { key: "state", label: "state", q: "Which state?" },
+      const names = ADDRESS_LABELS[langRef.current];
+      // Each part can be named in English (what Hindi and Marathi turn into) or in the shopper's language.
+      const fields: { key: keyof Address; label: string; words: RegExp; q: string; parse?: (s: string) => string; check?: (v: string) => string | null }[] = [
+        { key: "address_line1", label: names.street, words: /\b(street|road|house)\b|गली|सड़क|रस्ता|मकान/, q: msg.askStreet },
+        { key: "city", label: names.city, words: /\bcity\b|शहर/, q: msg.askCity },
+        { key: "state", label: names.state, words: /\bstate\b|राज्य/, q: msg.askState },
         {
-          key: "postal_code", label: "PIN code", q: "What's the PIN code? Say the six digits one by one.",
-          parse: spokenDigits, check: (v) => (/^\d{6}$/.test(v) ? null : "A PIN code has six digits."),
+          key: "postal_code", label: names.pin, words: /\bpin\b|postal|zip|पिन/, q: msg.askPin,
+          parse: spokenDigits, check: (v) => (/^\d{6}$/.test(v) ? null : msg.pinProblem),
         },
         {
-          key: "phone", label: "phone", q: "And a phone number for the delivery person? Say the digits one by one.",
-          parse: spokenDigits, check: (v) => (/^\d{10,12}$/.test(v) ? null : "A phone number has ten digits."),
+          key: "phone", label: names.phone, words: /\b(phone|mobile)\b|फ़ोन|फोन|मोबाइल|मोबाईल/, q: msg.askPhone,
+          parse: spokenDigits, check: (v) => (/^\d{10,12}$/.test(v) ? null : msg.phoneProblem),
         },
       ];
       const draft: Record<string, string> = {};
@@ -413,9 +423,9 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       const readBack = () => {
         dialog.current = {
           name: "address-confirm",
-          help: "Say yes if the address is right. Or say street, city, state, PIN code or phone to change that part.",
-          handle: async (t) => {
-            const field = fields.findIndex((f) => t.includes(f.label.toLowerCase()) || (f.key === "postal_code" && /\bpin\b|postal|zip/.test(t)));
+          help: msg.addressHelp,
+          handle: async (t, raw) => {
+            const field = fields.findIndex((f) => f.words.test(t) || f.words.test(raw));
             if (field >= 0) {
               i = field;
               fixing = true;
@@ -424,7 +434,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
             }
             const answer = yesNo(t);
             if (answer === "no") {
-              say("Which part is wrong? Say street, city, state, PIN code or phone.");
+              say(msg.whichPart);
               return true;
             }
             if (answer !== "yes") return false;
@@ -443,28 +453,26 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
               address = saved;
               then();
             } catch (err) {
-              say(`I couldn't save that address. ${errorMessage(err)} Let's try again.`);
+              say(msg.addressFailed(errorMessage(err)));
               i = 0;
               ask();
             }
             return true;
           },
         };
-        say(
-          `I have: ${draft.address_line1}, ${draft.city}, ${draft.state}, PIN ${spell(draft.postal_code)}, phone ${spell(draft.phone)}. Is that right?`,
-        );
+        say(msg.readBack(draft.address_line1, draft.city, draft.state, spell(draft.postal_code), spell(draft.phone)));
       };
 
       const ask = (prefix = "") => {
         const f = fields[i];
         dialog.current = {
           name: "address",
-          help: `I'm asking for your ${f.label}. ${f.q} Say cancel to stop.`,
+          help: msg.askingFor(f.label, f.q),
           handle: (_t, raw) => {
             const value = f.parse ? f.parse(raw) : tidy(raw);
-            const problem = f.check?.(value) ?? (value ? null : "I didn't catch that.");
+            const problem = f.check?.(value) ?? (value ? null : msg.didntCatch);
             if (problem) {
-              say(`${problem} I heard ${value ? spell(value) : "nothing"}. ${f.q}`);
+              say(msg.heard(problem, value ? spell(value) : "", f.q));
               return true;
             }
             draft[f.key] = value;
@@ -482,11 +490,11 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
     };
 
     if (!address) {
-      askAddress(() => askPayment(), `${summary} I need a delivery address first. I'll ask for it one part at a time.`);
+      askAddress(() => askPayment(), `${summary} ${msg.needAddress}`);
       return;
     }
     askPayment();
-  }, [go, say, setStatus]);
+  }, [go, m, money, say, setStatus]);
 
   useEffect(() => {
     startCheckoutRef.current = startCheckout;
@@ -497,74 +505,123 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const describePage = useCallback((): string => {
     const path = deps.current.pathname;
     const h1 = document.querySelector("main h1")?.textContent?.trim();
-    if (path === "/") return "You're on the home page. Tell me what you're looking for.";
-    if (path === "/products") {
-      const n = document.querySelectorAll("[data-product-slug]").length;
-      return `You're on the results page: ${h1 ?? "products"}, showing ${plural(n, "product")}. Say read the list, or a number.`;
-    }
-    if (path.startsWith("/products/")) return `You're on the page for ${h1}. Say describe it, price, or add to cart.`;
-    if (path === "/cart") return "You're in your cart. Say what's in my cart, or checkout.";
-    if (path === "/checkout") return "You're on the checkout page. Say checkout and I'll walk you through it.";
-    if (path.startsWith("/orders")) return "You're on your orders. Say my orders to hear them.";
-    if (path === "/login" || path === "/register")
-      return "You're on the sign in page. Signing in by voice isn't available yet, so please use the form, or ask someone to help. Your browser may fill in saved details.";
-    return `You're on the ${h1 ?? "current"} page.`;
-  }, []);
+    const msg = m();
+    if (path === "/") return msg.whereHome;
+    if (path === "/products") return msg.whereResults(h1 ?? "products", document.querySelectorAll("[data-product-slug]").length);
+    if (path.startsWith("/products/")) return msg.whereProduct(h1 ?? "");
+    if (path === "/cart") return msg.whereCart;
+    if (path === "/checkout") return msg.whereCheckout;
+    if (path.startsWith("/orders")) return msg.whereOrders;
+    if (path === "/login" || path === "/register") return msg.whereSignIn;
+    return msg.whereOther(h1 ?? "current");
+  }, [m]);
 
   const readOrders = useCallback(async () => {
+    const msg = m();
     if (!deps.current.user) {
       go("/login?next=%2Forders");
-      say("Please sign in first. I've opened the sign in page.");
+      say(msg.signInFirst);
       return;
     }
     setStatus("thinking");
     const orders = await api<Order[]>("/orders");
     go("/orders");
     if (!orders.length) {
-      say("You haven't placed any orders yet.");
+      say(msg.noOrders);
       return;
     }
-    const label: Record<string, string> = {
-      PENDING_PAYMENT: "waiting for payment", PAID: "paid", PROCESSING: "being prepared", SHIPPED: "shipped",
-      DELIVERED: "delivered", CANCELLED: "cancelled", PAYMENT_FAILED: "payment failed",
-    };
     const lines = orders.slice(0, 3).map((o) => {
-      const what = o.items.length === 1 ? o.items[0].product_name : plural(o.items.length, "item");
-      return `${what}, ${spokenPrice(o.total)}, ${label[o.status] ?? o.status}.`;
+      const what = o.items.length === 1 ? o.items[0].product_name : msg.items(o.items.length);
+      return `${what}, ${money(o.total)}, ${msg.status(o.status)}.`;
     });
-    say(`You have ${plural(orders.length, "order")}. The latest: ${lines.join(" ")}`);
-  }, [go, say, setStatus]);
+    say(msg.ordersSummary(orders.length, lines.join(" ")));
+  }, [go, m, money, say, setStatus]);
+
+  // ---------------------------------------------------------------- language
+
+  /** Switch the language the assistant listens and replies in. */
+  const setLanguage = useCallback(
+    (lang: Lang) => {
+      langRef.current = lang;
+      setPref("language", lang);
+      setPref("languageChosen", true);
+      const rec = recognition.current;
+      if (rec) {
+        rec.lang = speechLang(lang);
+        try {
+          rec.abort(); // restarts in the new language
+        } catch {
+          /* not running */
+        }
+      }
+      say(messages(lang).languageSet);
+    },
+    [say, setPref],
+  );
+
+  /** Ask which language to use; the next answer picks it. */
+  const askLanguage = useCallback(
+    (first: boolean) => {
+      dialog.current = {
+        name: "language",
+        help: messages(langRef.current).languageMenu,
+        handle: (t, raw) => {
+          const lang = languageRequest(raw) ?? languageRequest(t);
+          if (!lang) return false;
+          dialog.current = null;
+          setLanguage(lang);
+          return true;
+        },
+      };
+      say(first ? messages("en").chooseLanguage : m().languageMenu);
+    },
+    [m, say, setLanguage],
+  );
 
   const understand = useCallback(
-    async (raw: string) => {
+    // raw: the command in English; spoken: exactly what was heard (for dictation).
+    async (raw: string, spoken: string = raw) => {
       const t = normalise(raw);
       const path = deps.current.pathname;
       const onProduct = path.startsWith("/products/");
+      const msg = m();
+
+      // Languages: "switch to Hindi", "मराठी में बोलो", "change language".
+      const lang = dialog.current?.name === "language" ? null : languageRequest(spoken);
+      if (lang) {
+        dialog.current = null;
+        setLanguage(lang);
+        return;
+      }
+      if (wantsLanguageMenu(spoken) || wantsLanguageMenu(t)) {
+        askLanguage(false);
+        return;
+      }
 
       // Always available.
       if (/^(stop listening|go to sleep|sleep|pause|pause listening|take a break|be quiet for now)$/.test(t)) {
         dialog.current = null;
         setStatus("sleeping");
-        say("Okay, I'll stop listening. Say hey VocaMart when you need me.", { keepStatus: true });
+        say(msg.sleep, { keepStatus: true });
         return;
       }
       if (/^(turn off voice|switch off voice|voice off|exit voice mode|stop voice shopping)$/.test(t)) {
-        say("Turning voice shopping off. Press Alt V to turn it back on.");
+        say(msg.voiceOff);
         setTimeout(() => stopRef.current(), 3500);
         return;
       }
       if (/^(stop|quiet|cancel|never mind|nevermind|forget it|enough)$/.test(t)) {
         const hadDialog = !!dialog.current;
         dialog.current = null;
-        say(hadDialog ? "Okay, cancelled." : "Okay.");
+        say(hadDialog ? msg.cancelled : msg.okay);
         return;
       }
       if (/^(repeat|repeat that|say that again|again|what did you say|pardon|come again|sorry)$/.test(t)) {
-        say(lastReply.current || "I haven't said anything yet.");
+        say(lastReply.current || msg.nothingSaid);
         return;
       }
       if (/^(help|what can i say|what can you do|commands|options|how does this work)\b/.test(t)) {
-        say(dialog.current ? `${dialog.current.help} Or say cancel.` : HELP);
+        say(dialog.current ? msg.orCancel(dialog.current.help) : msg.help);
         return;
       }
       if (/^(where am i|what page is this|what('s| is) on (the )?screen|what am i looking at)$/.test(t)) {
@@ -574,26 +631,26 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
 
       // An open question gets the next answer.
       if (dialog.current) {
-        const handled = await dialog.current.handle(t, raw);
+        const handled = await dialog.current.handle(t, spoken);
         if (handled) return;
-        say(`Sorry, I didn't get that. ${dialog.current.help}`);
+        say(msg.didntGet(dialog.current.help));
         return;
       }
 
       if (/^(go back|back|previous page)$/.test(t)) {
         deps.current.router.back();
-        say("Going back.");
+        say(msg.goingBack);
         return;
       }
       if (/^(sign out|log out|logout|signout)$/.test(t)) {
         await deps.current.logout();
         go("/");
-        say("You've signed out.");
+        say(msg.signedOut);
         return;
       }
       if (/^((go|take me|bring me) (back )?(to )?(the )?)?(home|home page|homepage|main page|start)$|^start over$/.test(t)) {
         go("/");
-        say("Home page. Tell me what you're looking for.");
+        say(msg.home);
         return;
       }
 
@@ -603,12 +660,12 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         const signedIn = !!deps.current.user;
         if (target.needsAccount && !signedIn) {
           go(`/login?next=${encodeURIComponent(target.url)}`);
-          say(`Please sign in first. I've opened the sign in page. ${SIGN_IN_HELP}`);
+          say(msg.signInFirst);
         } else if ((target.url === "/login" || target.url === "/register") && signedIn) {
-          say("You're already signed in.");
+          say(msg.alreadySignedIn);
         } else {
           go(target.url);
-          say(target.speech);
+          say(msg[target.speech]);
         }
         return;
       }
@@ -619,11 +676,11 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         if (onProduct && results.current.length) {
           const next = currentIndex.current + 1;
           if (next < results.current.length) await openProduct(results.current[next].slug, next);
-          else say("That was the last result. Say read the list to hear them again.");
+          else say(msg.lastResult);
           return;
         }
         if (!list.length) {
-          say("There's nothing to go through yet. Tell me what you're looking for.");
+          say(msg.nothingToGoThrough);
           return;
         }
         readResults(offset.current);
@@ -645,7 +702,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         const index = n === -1 ? list.length - 1 : n - 1;
         const product = list[index];
         if (!product) {
-          say(list.length ? `There are only ${plural(list.length, "result")}. Pick a number from 1 to ${list.length}.` : "Search for something first, then pick a number.");
+          say(list.length ? msg.onlyNResults(list.length) : msg.searchFirst);
           return;
         }
         if (list !== results.current) results.current = list;
@@ -671,19 +728,19 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         const slug = path.split("/")[2];
         if (/^(how much|what('s| is) the price|price|cost|how much (is it|does it cost)|what does it cost)\b/.test(t)) {
           const p = await api<ProductDetail>(`/products/${slug}`);
-          say(`${p.name} costs ${spokenPrice(p.price)}. ${p.in_stock ? "It's in stock." : "It's out of stock."}`);
+          say(msg.costs(p.name, money(p.price), p.in_stock));
           return;
         }
         if (/^(describe( it| this)?|details|more details|tell me (more|about it)|what is (it|this)|read (it|the description|description)|description)$/.test(t)) {
           const p = await api<ProductDetail>(`/products/${slug}`);
-          say(p.accessible_description);
+          say(await describe(p));
           return;
         }
       }
 
       await askServer(raw);
     },
-    [askServer, currentList, describePage, go, openProduct, readOrders, readResults, say, setStatus, startCheckout],
+    [askLanguage, askServer, currentList, describe, describePage, go, m, money, openProduct, readOrders, readResults, say, setLanguage, setStatus, startCheckout],
   );
 
   const heard = useCallback(
@@ -697,7 +754,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         // While we're talking, only listen for "stop" (barge-in); anything else is
         // most likely our own voice coming back through the speakers.
         if (speaking.current) {
-          if (/^(stop|quiet|cancel|enough|shut up|okay stop|ok stop|wait)\b/.test(t)) interrupt();
+          if (BARGE_IN.test(t)) interrupt();
           return;
         }
         if (Date.now() < ignoreUntil.current) return;
@@ -708,7 +765,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         if (statusRef.current === "sleeping") {
           if (WAKE.test(t)) {
             setStatus("listening");
-            say("I'm listening.");
+            say(m().listening);
           }
           return;
         }
@@ -720,24 +777,27 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       busy.current = true;
       addLog("you", text);
       setInterim("");
+      // Mishearings fixed ("my car" -> "my cart"); Hindi and Marathi turned into commands.
+      const command = toCommand(text, langRef.current);
+      const msg = m();
       try {
-        await understand(text);
+        await understand(command, text);
       } catch (err) {
         if (controller.signal.aborted || isAbort(err)) {
           // Replaced by a newer command; that one does the talking.
         } else if (isTimeout(err)) {
-          say("Sorry, the store is taking too long to answer. Please say that again.");
+          say(msg.tooSlow);
         } else if (err instanceof ApiError && err.status === 401) {
           go(`/login?next=${encodeURIComponent(deps.current.pathname)}`);
-          say("Please sign in first. I've opened the sign in page.");
+          say(msg.signInFirst);
         } else if (err instanceof ApiError && err.status === 429) {
-          say("You're going a little fast for me. Please wait a few seconds and try again.");
+          say(msg.tooFast);
         } else if (err instanceof ApiError && err.status >= 500) {
-          say("Sorry, the store's server didn't answer in time. Please say that again.");
+          say(msg.serverDown);
         } else if (err instanceof TypeError) {
-          say("I can't reach the store right now. Check your internet connection and try again.");
+          say(msg.offline);
         } else {
-          say(`Sorry, something went wrong. ${errorMessage(err)}`);
+          say(msg.wentWrong(errorMessage(err)));
         }
       } finally {
         if (inFlight.current === controller) {
@@ -747,7 +807,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         }
       }
     },
-    [addLog, go, interrupt, resting, say, setStatus, understand],
+    [addLog, go, interrupt, m, resting, say, setStatus, understand],
   );
 
   // ---------------------------------------------------------------- listening engines
@@ -776,10 +836,11 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const startBrowserEngine = useCallback(
     (Ctor: new () => Recognition) => {
       const rec = new Ctor();
-      rec.lang = "en-IN";
+      rec.lang = speechLang(langRef.current);
       rec.continuous = true;
       rec.interimResults = true;
-      rec.maxAlternatives = 1;
+      // Several guesses, so "cart" can win over "car" when it makes more sense in a shop.
+      rec.maxAlternatives = 5;
       // Chrome waits a second or more of silence before it calls a phrase final.
       // If the words haven't changed for a short pause, act on them straight away,
       // then restart recognition so the same phrase isn't delivered again.
@@ -789,7 +850,10 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         clearTimeout(settle);
         for (let i = e.resultIndex; i < e.results.length; i++) {
           const r = e.results[i];
-          if (r.isFinal) void heard(r[0].transcript);
+          if (r.isFinal) {
+            const guesses = Array.from({ length: r.length || 1 }, (_, k) => r[k]?.transcript ?? "").filter(Boolean);
+            void heard(langRef.current === "en" ? bestGuess(guesses, vocabulary.current) : guesses[0]);
+          }
           else partial += r[0].transcript;
         }
         if (partial.trim() && !speaking.current) {
@@ -806,12 +870,12 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         }
         if (!speaking.current && statusRef.current !== "sleeping") setInterim(partial);
         // Barge-in on interim results, so "stop" works without waiting for a pause.
-        if (speaking.current && /^\s*(stop|quiet|enough|wait)\b/i.test(partial)) interrupt();
+        if (speaking.current && BARGE_IN.test(partial)) interrupt();
       };
       rec.onerror = (e) => {
         if (e.error === "not-allowed" || e.error === "service-not-allowed") {
           wantListening.current = false;
-          say("I can't use the microphone because access was blocked. Allow the microphone in your browser's address bar, then press Alt V.");
+          say(m().micBlocked);
         } else if (e.error === "network") {
           // The browser's recognition service is unreachable: switch to the server.
           rec.onend = null;
@@ -835,13 +899,13 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       rec.start();
       setEngine("browser");
     },
-    [heard, interrupt, say],
+    [heard, interrupt, m, say],
   );
 
   const startServerEngine = useCallback(async () => {
     setEngine("server");
     if (typeof MediaRecorder === "undefined") {
-      say("This browser can't record audio. You can type commands in the box at the bottom of the screen instead.");
+      say(m().noRecorder);
       return;
     }
     let recorder: MediaRecorder | null = null;
@@ -857,13 +921,14 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       try {
         const form = new FormData();
         form.append("audio", await toWav16k(blob), "speech.wav");
+        form.append("lang", langRef.current);
         const { transcript } = await api<{ transcript: string }>("/voice/transcribe", { form });
         setInterim("");
         if (transcript.trim()) await heard(transcript);
         else if (statusRef.current === "thinking") setStatus(resting());
       } catch (err) {
         setInterim("");
-        say(err instanceof ApiError && err.status === 503 ? "Speech recognition isn't available on the server right now. You can type commands instead." : errorMessage(err));
+        say(err instanceof ApiError && err.status === 503 ? m().noServerSpeech : errorMessage(err));
       }
     };
 
@@ -891,7 +956,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         loudFrames = 0;
       }
     });
-  }, [heard, resting, say, setStatus, startMeter]);
+  }, [heard, m, resting, say, setStatus, startMeter]);
 
   useEffect(() => {
     startServerEngineRef.current = startServerEngine;
@@ -931,8 +996,15 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
     stopRef.current = stop;
   }, [stop]);
 
-  const start = useCallback(() => {
+  const start = useCallback((chosen?: Lang) => {
     if (wantListening.current) return;
+    // (Also used directly as a click handler, which passes an event.)
+    const lang = typeof chosen === "string" ? chosen : null;
+    if (lang) {
+      langRef.current = lang;
+      setPref("language", lang);
+      setPref("languageChosen", true);
+    }
     wantListening.current = true;
     setStatus("starting");
     // Pages announce things (results counts, "added to cart"): while the
@@ -941,10 +1013,15 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       if (speaking.current || busy.current || Date.now() < quietPageUntil.current) return;
       say(message);
     });
-    const name = deps.current.user?.full_name.split(" ")[0];
-    const greeting =
-      `${name ? `Welcome back, ${name}.` : "Welcome to VocaMart."} I'm listening. ` +
-      "Tell me what you're looking for, like: show me shoes under 3000. Say help any time to hear what you can say.";
+    const name = deps.current.user?.full_name.split(" ")[0] ?? null;
+    // Shop words for choosing between recognition guesses (fetched once).
+    if (!vocabulary.current.size) {
+      void api<string[]>("/voice/vocabulary")
+        .then((words) => {
+          vocabulary.current = new Set(words);
+        })
+        .catch(() => undefined);
+    }
 
     const Ctor = getRecognition();
     const begin = async () => {
@@ -956,15 +1033,17 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         } else {
           await startServerEngine();
         }
-        say(greeting);
+        // First time: ask which language to talk in. After that, greet in it.
+        if (lang || deps.current.prefs.languageChosen) say(m().greeting(name));
+        else askLanguage(true);
       } catch {
         wantListening.current = false;
         setStatus("off");
-        say("I couldn't use the microphone. Allow microphone access in your browser, then press Alt V. You can also type commands.");
+        say(m().micFailed);
       }
     };
     void begin();
-  }, [say, setAssistantSink, setStatus, startBrowserEngine, startMeter, startServerEngine]);
+  }, [askLanguage, m, say, setAssistantSink, setPref, setStatus, startBrowserEngine, startMeter, startServerEngine]);
 
   const toggleSleep = useCallback(() => {
     if (!wantListening.current) {
@@ -973,13 +1052,13 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
     }
     if (statusRef.current === "sleeping") {
       setStatus("listening");
-      say("I'm listening.");
+      say(m().listening);
     } else {
       interrupt();
       setStatus("sleeping");
       setInterim("");
     }
-  }, [interrupt, say, setStatus, start]);
+  }, [interrupt, m, say, setStatus, start]);
 
   const submit = useCallback(
     (text: string) => {

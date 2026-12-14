@@ -44,6 +44,50 @@ const COMMANDS: { group: string; items: [string, string][] }[] = [
   },
 ];
 
+// The same commands in Hindi and Marathi: what to say, and what it does.
+const OTHER_LANGUAGES: { code: string; name: string; native: string; items: [string, string][] }[] = [
+  {
+    code: "hi-IN",
+    name: "Hindi",
+    native: "हिन्दी",
+    items: [
+      ["बीस हज़ार से कम के फ़ोन दिखाओ", "Show me phones under 20000"],
+      ["लाल जूते दिखाओ", "Show me red shoes"],
+      ["अगला · नंबर दो · दूसरा वाला", "Next · Number two"],
+      ["इसके बारे में बताओ · कितने का है", "Describe it · How much is it?"],
+      ["इसे कार्ट में डालो", "Add it to my cart"],
+      ["मेरे कार्ट में क्या है", "What's in my cart?"],
+      ["कार्ट से हटाओ", "Remove it from my cart"],
+      ["ऑर्डर करो · हाँ · नहीं", "Checkout · Yes · No"],
+      ["कैश ऑन डिलीवरी", "Pay cash on delivery"],
+      ["मेरे ऑर्डर", "My orders"],
+      ["मदद · फिर से बोलो · रुको · वापस जाओ", "Help · Repeat · Stop · Go back"],
+      ["मैं कहाँ हूँ", "Where am I?"],
+      ["भाषा बदलो", "Change language"],
+    ],
+  },
+  {
+    code: "mr-IN",
+    name: "Marathi",
+    native: "मराठी",
+    items: [
+      ["वीस हजारांच्या आतले फोन दाखवा", "Show me phones under 20000"],
+      ["काळे बूट दाखवा", "Show me black shoes"],
+      ["पुढचा · नंबर दोन · दुसरा", "Next · Number two"],
+      ["याबद्दल सांगा · किंमत किती", "Describe it · How much is it?"],
+      ["हे कार्टमध्ये टाका", "Add it to my cart"],
+      ["माझ्या कार्टमध्ये काय आहे", "What's in my cart?"],
+      ["कार्टमधून काढा", "Remove it from my cart"],
+      ["ऑर्डर करा · होय · नाही", "Checkout · Yes · No"],
+      ["कॅश ऑन डिलिव्हरी", "Pay cash on delivery"],
+      ["माझे ऑर्डर", "My orders"],
+      ["मदत · पुन्हा सांगा · थांबा · मागे जा", "Help · Repeat · Stop · Go back"],
+      ["मी कुठे आहे", "Where am I?"],
+      ["भाषा बदला", "Change language"],
+    ],
+  },
+];
+
 export default function AccessibilityPage() {
   return (
     <div className="max-w-4xl space-y-14">
@@ -74,11 +118,37 @@ export default function AccessibilityPage() {
             </section>
           ))}
         </div>
+        <section aria-labelledby="lang-heading" className="space-y-4">
+          <h3 id="lang-heading" className="text-2xl font-extrabold">Talk in English, Hindi or Marathi</h3>
+          <p className="text-lg">
+            The first time you start voice shopping, I ask which language you’d like. Say “English”, “Hindi” or
+            “Marathi”. To switch later, say “change language”, or the language’s name, like “switch to Hindi”.
+            Product names are read as they’re written, mostly in English.
+          </p>
+          <div className="grid gap-5 md:grid-cols-2">
+            {OTHER_LANGUAGES.map((l) => (
+              <section key={l.code} aria-labelledby={`l-${l.code}`} className="sticker p-5">
+                <h4 id={`l-${l.code}`} className="text-xl font-extrabold">
+                  <span lang={l.code}>{l.native}</span> ({l.name})
+                </h4>
+                <dl className="mt-3 space-y-3">
+                  {l.items.map(([say, means]) => (
+                    <div key={say}>
+                      <dt className="font-bold" lang={l.code}>“{say}”</dt>
+                      <dd className="text-muted-foreground">{means}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
+          </div>
+        </section>
         <div className="sticker bg-sky p-5">
           <h3 className="text-xl font-extrabold">Good to know</h3>
           <ul className="mt-2 list-disc space-y-1 pl-6">
             <li>Speech recognition runs in Chrome, Edge and Safari. In other browsers your speech is sent to VocaMart’s own Whisper model instead, which is slower.</li>
             <li>In Chrome and Edge, the browser sends your voice to its maker’s speech service to recognise it.</li>
+            <li>For Hindi and Marathi, Microsoft Edge has the most natural voices. Where a browser has no Marathi voice, I read Marathi with a Hindi voice.</li>
             <li>Cash on delivery works entirely by voice. Online payment uses Razorpay’s window, which needs a screen reader or a helper.</li>
             <li>Signing in isn’t voice controlled yet. Use the form once; you’ll stay signed in on this device.</li>
           </ul>

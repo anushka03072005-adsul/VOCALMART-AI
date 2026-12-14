@@ -18,11 +18,12 @@ class Transcriber:
         log.info("Loading Whisper model %s", model_name)
         self.pipe = pipeline("automatic-speech-recognition", model=model_name, device="cpu")
 
-    def transcribe(self, audio: np.ndarray) -> str:
+    def transcribe(self, audio: np.ndarray, lang: str = "en") -> str:
+        language = {"en": "english", "hi": "hindi", "mr": "marathi"}.get(lang, "english")
         result = self.pipe(
             # Copy: the pipeline mutates its input dict.
             {"raw": audio.copy(), "sampling_rate": SAMPLE_RATE},
-            generate_kwargs={"language": "english", "task": "transcribe"},
+            generate_kwargs={"language": language, "task": "transcribe"},
         )
         return result["text"].strip()
 
