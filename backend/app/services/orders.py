@@ -10,6 +10,10 @@ from app.models import Address, Cart, Order, OrderItem, OrderStatus, PaymentMeth
 from app.services.cart import shipping_fee_for
 
 
+# Razorpay's largest single payment unless the account has a higher limit.
+ONLINE_PAYMENT_LIMIT = Decimal("500000")
+
+
 class OrderError(ValueError):
     pass
 
@@ -128,6 +132,13 @@ def checkout(
     order.subtotal = subtotal
     order.shipping_fee = shipping_fee_for(subtotal)
     order.total = subtotal + order.shipping_fee
+    # Razorpay won't take more than this in one payment: say so now, not at "Pay".
+    if payment_method == PaymentMethod.ONLINE and order.total > ONLINE_PAYMENT_LIMIT:
+        db.rollback()
+        raise OrderError(
+            f"Online payment is limited to {ONLINE_PAYMENT_LIMIT:,} rupees per order and this order is "
+            f"{order.total:,.0f} rupees. Please choose cash on delivery, or remove some items."
+        )
     db.add(order)
     cart.items.clear()
     db.commit()

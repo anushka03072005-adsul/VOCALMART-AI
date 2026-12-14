@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from app.api.router import api_router
 from app.core.config import settings
@@ -87,6 +88,17 @@ app.add_middleware(
 app.include_router(api_router)
 
 ML_PACKAGES = {"torch", "transformers", "librosa", "soundfile", "cv2", "numpy", "PIL"}
+
+
+@app.exception_handler(OperationalError)
+async def database_unavailable(request: Request, exc: OperationalError):
+    """The database is restarting or unreachable: say so, instead of a bare 500."""
+    log.warning("Database unavailable for %s %s: %s", request.method, request.url.path, exc.orig)
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "The store is restarting its database. Please try again in a few seconds."},
+        headers={"Retry-After": "5"},
+    )
 
 
 @app.exception_handler(ModuleNotFoundError)

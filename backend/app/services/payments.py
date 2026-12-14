@@ -31,6 +31,18 @@ class PaymentsNotConfigured(PaymentError):
     pass
 
 
+class PaymentRejected(PaymentError):
+    """Razorpay refused to start the payment (e.g. the amount is over its limit)."""
+
+
+class GatewayUnavailable(PaymentError):
+    """Razorpay couldn't be reached."""
+
+
+# Razorpay's largest single payment unless the account has a higher limit.
+MAX_ONLINE_PAYMENT_RUPEES = 500_000
+
+
 def to_paise(amount: Decimal) -> int:
     return int((amount * 100).quantize(Decimal("1")))
 
@@ -65,9 +77,19 @@ class RazorpayGateway:
         import razorpay
 
         client = razorpay.Client(auth=(settings.razorpay_key_id, settings.razorpay_key_secret))
-        return client.order.create(
-            {"amount": amount_paise, "currency": currency, "receipt": receipt, "notes": notes}
-        )
+        try:
+            return client.order.create(
+                {"amount": amount_paise, "currency": currency, "receipt": receipt, "notes": notes}
+            )
+        except razorpay.errors.BadRequestError as e:
+            if "maximum amount" in str(e).lower():
+                raise PaymentRejected(
+                    f"Online payment is limited to {MAX_ONLINE_PAYMENT_RUPEES:,} rupees per order. "
+                    "Please choose cash on delivery, or place smaller orders."
+                ) from e
+            raise PaymentRejected(f"Razorpay couldn't start this payment: {e}") from e
+        except (razorpay.errors.ServerError, OSError) as e:
+            raise GatewayUnavailable("Couldn't reach Razorpay. Please try again in a moment.") from e
 
 
 gateway = RazorpayGateway()

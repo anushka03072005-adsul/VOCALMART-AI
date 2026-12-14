@@ -23,6 +23,10 @@ def create_payment(payload: StartPaymentRequest, user: CurrentUser, db: DB):
         payment, order = payments.start_payment(db, user, order)
     except payments.PaymentsNotConfigured as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
+    except payments.PaymentRejected as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e))
+    except payments.GatewayUnavailable as e:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e))
     except payments.PaymentError as e:
         raise HTTPException(status.HTTP_409_CONFLICT, str(e))
     return RazorpayCheckoutOut(

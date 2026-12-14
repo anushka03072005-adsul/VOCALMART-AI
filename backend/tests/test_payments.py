@@ -155,3 +155,53 @@ def test_payment_for_cancelled_order_is_flagged_for_refund(client, db, razorpay,
 
 def test_unknown_order_webhook_is_ignored(client, razorpay):
     assert _webhook(client, _event("payment.captured", "order_unknown"), "evt_x").json()["status"] == "ignored"
+
+
+def test_razorpay_refusal_is_explained_not_a_500(client, razorpay, placed_order, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise payments.PaymentRejected("Online payment is limited to 500,000 rupees per order.")
+
+    monkeypatch.setattr(razorpay, "create_order", refuse)
+    h, order = placed_order
+    r = client.post("/api/payments/razorpay/order", headers=h, json={"order_number": order["order_number"]})
+    assert r.status_code == 422 and "500,000 rupees" in r.json()["detail"]
+
+
+def test_online_orders_over_the_razorpay_limit_are_refused_at_checkout(client, db, customer, catalog_data):
+    h = auth_header(customer[1])
+    address_id = client.post("/api/users/me/addresses", headers=h, json=ADDRESS).json()["id"]
+    laptop = catalog_data["lenovo-laptop"]
+    laptop.price = 300000
+    laptop.stock_quantity = 10
+    db.commit()
+    client.post("/api/cart/items", headers=h, json={"product_id": laptop.id, "quantity": 2})
+
+    r = client.post("/api/orders/checkout", headers=h, json={"address_id": address_id, "payment_method": "ONLINE"})
+    assert r.status_code == 409 and "cash on delivery" in r.json()["detail"]
+    # Nothing was taken: the cart and stock are as they were, and cash on delivery still works.
+    db.refresh(laptop)
+    assert laptop.stock_quantity == 10
+    r = client.post("/api/orders/checkout", headers=h, json={"address_id": address_id, "payment_method": "COD"})
+    assert r.status_code == 201, r.text
+
+
+def test_database_outage_is_a_clear_503(client):
+    from sqlalchemy.exc import OperationalError
+
+    from app.db.session import get_db
+    from app.main import app
+
+    class DownSession:
+        def __getattr__(self, name):
+            def fail(*args, **kwargs):
+                raise OperationalError("SELECT 1", {}, Exception("the database system is in recovery mode"))
+
+            return fail
+
+    saved = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = lambda: DownSession()
+    try:
+        r = client.get("/api/categories")
+    finally:
+        app.dependency_overrides[get_db] = saved
+    assert r.status_code == 503 and "try again" in r.json()["detail"]

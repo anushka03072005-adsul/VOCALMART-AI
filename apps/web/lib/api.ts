@@ -69,6 +69,9 @@ export function isTimeout(err: unknown): boolean {
 }
 
 export function errorMessage(err: unknown): string {
+  // A bare "Request failed (500)" tells nobody anything.
+  if (err instanceof ApiError && err.status >= 500 && /^Request failed/.test(err.message))
+    return "The store had a problem answering. Please try again in a few seconds.";
   if (err instanceof ApiError) return err.message;
   if (err instanceof Error) return err.message;
   return "Something went wrong. Please try again.";
