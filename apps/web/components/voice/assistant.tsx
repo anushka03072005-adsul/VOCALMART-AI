@@ -258,17 +258,19 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   );
 
   /** A product described in the shopper's language (the server writes it). */
-  const describe = useCallback(async (p: ProductDetail): Promise<string> => {
-    if (langRef.current === "en") return p.accessible_description;
-    try {
-      const res = await api<VoiceResponse>("/voice/text", {
-        body: { text: "describe it", path: `/products/${p.slug}`, product_slug: p.slug, lang: langRef.current },
-        timeoutMs: 8000,
-      });
-      return res.speech || p.accessible_description;
-    } catch {
-      return p.accessible_description;
+  /** The product and its description in the shopper's language, fetched together. */
+  const fetchProduct = useCallback(async (slug: string): Promise<{ p: ProductDetail; text: string }> => {
+    const product = api<ProductDetail>(`/products/${slug}`);
+    if (langRef.current === "en") {
+      const p = await product;
+      return { p, text: p.accessible_description };
     }
+    const spoken = api<VoiceResponse>("/voice/text", {
+      body: { text: "describe it", path: `/products/${slug}`, product_slug: slug, lang: langRef.current },
+      timeoutMs: 8000,
+    }).catch(() => null);
+    const [p, res] = await Promise.all([product, spoken]);
+    return { p, text: res?.speech || p.accessible_description };
   }, []);
 
   const openProduct = useCallback(
@@ -277,13 +279,13 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       go(`/products/${slug}`);
       setStatus("thinking");
       try {
-        const p = await api<ProductDetail>(`/products/${slug}`);
-        say(`${await describe(p)} ${m().productAction(p.in_stock)}`);
+        const { p, text } = await fetchProduct(slug);
+        say(`${text} ${m().productAction(p.in_stock)}`);
       } catch (err) {
         say(errorMessage(err));
       }
     },
-    [describe, go, m, say, setStatus],
+    [fetchProduct, go, m, say, setStatus],
   );
 
   // ---------------------------------------------------------------- server
@@ -747,15 +749,14 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         if (/^(describe( it| this)?|details|more details|tell me (more|about it)|what is (it|this)|read (it|the description|description)|description)$/.test(t)) {
-          const p = await api<ProductDetail>(`/products/${slug}`);
-          say(await describe(p));
+          say((await fetchProduct(slug)).text);
           return;
         }
       }
 
       await askServer(raw);
     },
-    [askLanguage, askServer, currentList, describe, describePage, go, m, money, openProduct, readOrders, readResults, say, setLanguage, setStatus, startCheckout],
+    [askLanguage, askServer, currentList, describePage, fetchProduct, go, m, money, openProduct, readOrders, readResults, say, setLanguage, setStatus, startCheckout],
   );
 
   useEffect(() => {
