@@ -7,7 +7,7 @@ def test_category_tree_and_detail(client, catalog_data):
 
     detail = client.get("/api/categories/electronics").json()
     attrs = {a["attribute"]["slug"]: a["is_required"] for a in detail["attributes"]}
-    assert attrs == {"brand": True, "ram": False, "storage": False}
+    assert attrs == {"brand": True, "color": False, "ram": False, "storage": False}
 
 
 def test_list_and_text_search(client, catalog_data):
@@ -58,7 +58,7 @@ def test_product_detail_has_accessible_description(client, catalog_data):
     p = client.get("/api/products/lenovo-laptop").json()
     assert p["primary_image"]["is_primary"] is True
     assert {a["attribute_slug"]: a["value_slug"] for a in p["attributes"]} == {
-        "brand": "lenovo", "ram": "16", "storage": "512",
+        "brand": "lenovo", "ram": "16", "storage": "512", "color": "grey",
     }
     text = p["accessible_description"]
     assert "54,999 rupees" in text and "Brand: Lenovo." in text and "₹" not in text

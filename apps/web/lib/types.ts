@@ -55,6 +55,12 @@ export interface ProductListItem {
   name: string;
   slug: string;
   price: string;
+  /** List price before discount, when discounted. */
+  mrp: string | null;
+  /** Average rating out of 5. */
+  rating: string | null;
+  rating_count: number;
+  thumbnail_url: string | null;
   stock_quantity: number;
   in_stock: boolean;
   category: CategoryRef;
@@ -152,9 +158,12 @@ export interface Payment {
   created_at: string;
 }
 
+export type PaymentMethod = "ONLINE" | "COD";
+
 export interface Order {
   order_number: string;
   status: OrderStatus;
+  payment_method: PaymentMethod;
   subtotal: string;
   shipping_fee: string;
   total: string;
@@ -175,4 +184,27 @@ export interface RazorpayCheckout {
   order_number: string;
   name: string;
   email: string;
+  /** Big orders are paid in parts (Razorpay limits each payment): which part, of how many. */
+  part: number;
+  parts: number;
+  /** The whole order, in paise. */
+  order_total: number;
+}
+
+export interface VoiceProduct {
+  slug: string;
+  name: string;
+  price: string;
+  spoken_price: string;
+  in_stock: boolean;
+}
+
+export interface VoiceResponse {
+  transcript: string;
+  intent: string;
+  confidence: number;
+  speech: string;
+  action: { type: string; url?: string | null };
+  cart_updated: boolean;
+  products: VoiceProduct[];
 }

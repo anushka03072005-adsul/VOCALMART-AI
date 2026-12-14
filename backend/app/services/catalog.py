@@ -1,8 +1,9 @@
 import math
+import re
 from collections import defaultdict
 from decimal import Decimal
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, and_, case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.text import slugify
@@ -56,6 +57,10 @@ def to_list_item(product: Product) -> ProductListItem:
         name=product.name,
         slug=product.slug,
         price=product.price,
+        mrp=product.mrp,
+        rating=product.rating,
+        rating_count=product.rating_count or 0,
+        thumbnail_url=product.thumbnail_url,
         stock_quantity=product.stock_quantity,
         in_stock=product.stock_quantity > 0,
         category=CategoryRef.model_validate(product.category),
@@ -152,6 +157,51 @@ def parse_attribute_filters(raw: list[str]) -> dict[str, set[str]]:
     return dict(filters)
 
 
+# Search words that should also find products named differently.
+SEARCH_ALIASES = {
+    "phone": ["smartphone", "iphone", "mobile"],
+    "mobile": ["phone", "smartphone"],
+    "headphone": ["earphone", "earbud"],
+    "earphone": ["earbud", "headphone"],
+    "bag": ["backpack", "handbag"],
+    "shoe": ["sneaker", "loafer", "boot"],
+    "sneaker": ["shoe"],
+    "tshirt": ["t-shirt", "tee"],
+    "tee": ["t-shirt"],
+    "watch": ["smartwatch"],
+    "notebook": ["laptop"],
+    "computer": ["laptop"],
+}
+
+
+def _terms(q: str) -> list[str]:
+    seen: list[str] = []
+    for t in q.lower().split():
+        if t and t not in seen:
+            seen.append(t)
+    return seen
+
+
+def _word_patterns(term: str) -> list[str]:
+    """Postgres regexes matching words that start with the term or an alias.
+
+    Matches start at a word boundary, so "phone" finds "phones" but not
+    "headphones".
+    """
+    words = [term] + SEARCH_ALIASES.get(term.rstrip("s"), []) + SEARCH_ALIASES.get(term, [])
+    # Longer words match as prefixes ("lapt" finds "laptops"); short ones must be
+    # whole words, allowing plurals, so "pan" doesn't find "pants".
+    return [
+        r"\m" + re.escape(w) + ("" if len(w) >= 5 else r"(s|es)?\M")
+        for w in dict.fromkeys(words)
+    ]
+
+
+def _name_matches_all(q: str):
+    """1 when the product's name contains every search word, for ranking."""
+    return and_(*[or_(*[Product.name.op("~*")(p) for p in _word_patterns(t)]) for t in _terms(q)])
+
+
 def _base_query(
     db: Session,
     *,
@@ -170,19 +220,18 @@ def _base_query(
     if product_ids is not None:
         stmt = stmt.where(Product.id.in_(product_ids))
     if q:
-        terms = [t for t in q.split() if t]
-        for term in terms:
-            like = f"%{term}%"
-            stmt = stmt.where(
-                or_(
-                    Product.name.ilike(like),
-                    Product.description.ilike(like),
-                    Product.category.has(Category.name.ilike(like)),
+        for term in _terms(q):
+            conditions = []
+            for pattern in _word_patterns(term):
+                conditions += [
+                    Product.name.op("~*")(pattern),
+                    Product.description.op("~*")(pattern),
+                    Product.category.has(Category.name.op("~*")(pattern)),
                     Product.attribute_values.any(
-                        ProductAttributeValue.attribute_value.has(AttributeValue.value.ilike(like))
+                        ProductAttributeValue.attribute_value.has(AttributeValue.value.op("~*")(pattern))
                     ),
-                )
-            )
+                ]
+            stmt = stmt.where(or_(*conditions))
     if category_slug:
         category = get_category_by_slug(db, category_slug)
         if category is None:
@@ -248,6 +297,7 @@ def search_products(
     page_size: int = 20,
     include_unpublished: bool = False,
     product_ids: list[int] | None = None,
+    with_facets: bool = True,
 ) -> dict:
     relevance = sort == "relevance" and product_ids is not None
     if sort not in SORTS and not relevance:
@@ -276,7 +326,12 @@ def search_products(
             select(Product)
             .where(Product.id.in_(id_query.scalar_subquery()))
             .options(*PRODUCT_LOAD)
-            .order_by(*SORTS[sort])
+            .order_by(
+                # A search lists products named after the words first ("laptop"
+                # before a backpack whose description mentions laptops).
+                *([case((_name_matches_all(q), 0), else_=1)] if q and _terms(q) else []),
+                *SORTS[sort],
+            )
             .offset((page - 1) * page_size)
             .limit(page_size)
         ).all()
@@ -286,7 +341,8 @@ def search_products(
         "page": page,
         "page_size": page_size,
         "pages": math.ceil(total / page_size) if total else 0,
-        "facets": _facets(db, id_query),
+        # Filter counts for the sidebar; voice search skips them.
+        "facets": _facets(db, id_query) if with_facets else [],
     }
 
 

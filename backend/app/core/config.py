@@ -7,9 +7,9 @@ class Settings(BaseSettings):
 
     database_url: str = (
         "postgresql+psycopg://vocamart:vocamart_dev_password"
-        "@localhost:5432/vocamart"
+        "@127.0.0.1:5432/vocamart"
     )
-    redis_url: str = "redis://localhost:6379/0"
+    redis_url: str = "redis://127.0.0.1:6379/0"
 
     # Background jobs: set false to skip queueing (e.g. tests, or no worker running).
     enqueue_tasks: bool = True
@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     razorpay_key_id: str | None = None
     razorpay_key_secret: str | None = None
     razorpay_webhook_secret: str | None = None
+    # Razorpay's largest single payment (5 lakh unless the account has a higher
+    # limit). Bigger orders are paid in parts of at most this much.
+    razorpay_max_payment: int = 500_000
 
     # AI / ML
     whisper_model: str = "openai/whisper-base"
@@ -57,6 +60,10 @@ class Settings(BaseSettings):
     intent_model_path: str = "ml_artifacts/intent_classifier.pt"
     # Load Whisper and the intent model at startup instead of on the first voice request.
     preload_models: bool = False
+    # Load the semantic-search language model (~700 MB with PyTorch) the first
+    # time a voice search finds nothing. Off by default: on small machines it
+    # pushes everything else into swap and slows the whole site down.
+    semantic_autoload: bool = False
 
     model_config = SettingsConfigDict(
         env_file=".env",

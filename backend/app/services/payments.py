@@ -31,6 +31,14 @@ class PaymentsNotConfigured(PaymentError):
     pass
 
 
+class PaymentRejected(PaymentError):
+    """Razorpay refused to start the payment."""
+
+
+class GatewayUnavailable(PaymentError):
+    """Razorpay couldn't be reached."""
+
+
 def to_paise(amount: Decimal) -> int:
     return int((amount * 100).quantize(Decimal("1")))
 
@@ -65,26 +73,58 @@ class RazorpayGateway:
         import razorpay
 
         client = razorpay.Client(auth=(settings.razorpay_key_id, settings.razorpay_key_secret))
-        return client.order.create(
-            {"amount": amount_paise, "currency": currency, "receipt": receipt, "notes": notes}
-        )
+        try:
+            return client.order.create(
+                {"amount": amount_paise, "currency": currency, "receipt": receipt, "notes": notes}
+            )
+        except razorpay.errors.BadRequestError as e:
+            if "maximum amount" in str(e).lower():
+                raise PaymentRejected(
+                    "Razorpay refused the amount as over this account's limit. "
+                    "Set RAZORPAY_MAX_PAYMENT in backend/.env to the account's limit."
+                ) from e
+            raise PaymentRejected(f"Razorpay couldn't start this payment: {e}") from e
+        except (razorpay.errors.ServerError, OSError) as e:
+            raise GatewayUnavailable("Couldn't reach Razorpay. Please try again in a moment.") from e
+
+    def order_payments(self, provider_order_id: str) -> list[dict]:
+        """The payment attempts Razorpay has for one of its orders."""
+        if not (settings.razorpay_key_id and settings.razorpay_key_secret):
+            return []
+        import razorpay
+
+        client = razorpay.Client(auth=(settings.razorpay_key_id, settings.razorpay_key_secret))
+        return client.order.payments(provider_order_id).get("items", [])
 
 
 gateway = RazorpayGateway()
 
 
+def parts_for(order: Order) -> tuple[int, int]:
+    """(this part, all parts) of an order paid in parts of at most the Razorpay limit."""
+    limit = Decimal(settings.razorpay_max_payment)
+    total_parts = max(1, int((order.total / limit).to_integral_value(rounding="ROUND_CEILING")))
+    paid_parts = sum(1 for p in order.payments if p.status == PaymentStatus.CAPTURED)
+    return min(paid_parts + 1, total_parts), total_parts
+
+
 def start_payment(db: Session, user: User, order: Order) -> tuple[Payment, Order]:
     if order.status not in PAYABLE:
         raise PaymentError(f"Order is {order.status.value} and cannot be paid")
+    # Big orders are paid in parts: this part is what's left, up to Razorpay's limit.
+    remaining = order.total - order_service.amount_paid(order)
+    if remaining <= 0:
+        raise PaymentError("This order is already paid")
+    amount = min(remaining, Decimal(settings.razorpay_max_payment))
     # Reuse an open Razorpay order for the same amount instead of creating duplicates.
     existing = next(
-        (p for p in order.payments if p.status == PaymentStatus.CREATED and p.amount == order.total),
+        (p for p in order.payments if p.status == PaymentStatus.CREATED and p.amount == amount),
         None,
     )
     if existing:
         return existing, order
     rp_order = gateway.create_order(
-        to_paise(order.total),
+        to_paise(amount),
         order.currency,
         receipt=order.order_number,
         notes={"order_number": order.order_number, "user_id": str(user.id)},
@@ -93,7 +133,7 @@ def start_payment(db: Session, user: User, order: Order) -> tuple[Payment, Order
         order_id=order.id,
         provider="razorpay",
         provider_order_id=rp_order["id"],
-        amount=order.total,
+        amount=amount,
         currency=order.currency,
         status=PaymentStatus.CREATED,
     )
@@ -119,8 +159,13 @@ def mark_captured(db: Session, payment: Payment, provider_payment_id: str, raw: 
     if raw is not None:
         payment.raw_event = raw
     order = payment.order
-    if order.status in PAYABLE:
+    db.flush()
+    fully_paid = order_service.amount_paid(order) >= order.total
+    if order.status in PAYABLE and fully_paid:
         order_service.transition(db, order, OrderStatus.PAID, commit=False)
+    elif order.status == OrderStatus.PAYMENT_FAILED:
+        # A part went through after an earlier failure: the rest is still to pay.
+        order_service.transition(db, order, OrderStatus.PENDING_PAYMENT, commit=False)
     elif order.status == OrderStatus.CANCELLED:
         # Money arrived after the order expired: keep the record and flag for refund.
         payment.failure_reason = "Order was cancelled before payment completed; refund required"
@@ -140,6 +185,28 @@ def mark_failed(db: Session, payment: Payment, reason: str | None, raw: dict | N
         order_service.transition(db, payment.order, OrderStatus.PAYMENT_FAILED, commit=False)
     db.commit()
     return payment
+
+
+def reconcile(db: Session, order: Order) -> Order:
+    """Ask Razorpay about open payments for an unpaid order.
+
+    The page confirms a payment when Razorpay's window reports success; if the
+    shopper closed the browser first (and no webhook can reach this server, as on
+    a laptop), the money is taken but the order would stay unpaid. This catches it.
+    """
+    if order.status not in PAYABLE:
+        return order
+    for payment in [p for p in order.payments if p.status == PaymentStatus.CREATED]:
+        try:
+            attempts = gateway.order_payments(payment.provider_order_id)
+        except Exception:  # Razorpay unreachable: try again next time
+            log.warning("Couldn't check Razorpay order %s", payment.provider_order_id, exc_info=True)
+            continue
+        captured = next((a for a in attempts if a.get("status") == "captured"), None)
+        if captured:
+            log.info("Payment %s for order %s found by reconciliation", captured.get("id"), order.order_number)
+            mark_captured(db, payment, captured.get("id") or "", raw={"reconciled": captured})
+    return order
 
 
 def verify_checkout(db: Session, user: User, rp_order_id: str, rp_payment_id: str, signature: str) -> Order:

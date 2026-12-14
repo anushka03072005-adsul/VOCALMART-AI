@@ -2,12 +2,24 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
+import type { Lang } from "@/lib/voice-language";
+
 export interface Preferences {
   /** Speak announcements aloud with the browser's speech synthesis. */
   speechFeedback: boolean;
   speechRate: number;
   largeText: boolean;
   highContrast: boolean;
+  /** Offer hands-free voice shopping when the site opens. */
+  voiceAutoStart: boolean;
+  /** Who reads the assistant's replies: its own voice, or the user's screen reader. */
+  replyVia: "voice" | "screen-reader";
+  /** Browser speech recognition when available, or always the server's Whisper model. */
+  recognition: "auto" | "server";
+  /** The language the voice assistant listens and replies in. */
+  language: Lang;
+  /** Whether the shopper has picked a language yet (the assistant asks on first use). */
+  languageChosen: boolean;
 }
 
 const DEFAULTS: Preferences = {
@@ -15,6 +27,11 @@ const DEFAULTS: Preferences = {
   speechRate: 1,
   largeText: false,
   highContrast: false,
+  voiceAutoStart: true,
+  replyVia: "voice",
+  recognition: "auto",
+  language: "en",
+  languageChosen: false,
 };
 
 const KEY = "vocamart:preferences";

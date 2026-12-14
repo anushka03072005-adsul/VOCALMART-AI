@@ -121,3 +121,39 @@ def test_stale_pending_orders_are_cancelled(client, db, customer, catalog_data):
     db.refresh(order)
     assert order.status.value == "CANCELLED"
     assert db.get(Product, laptop.id).stock_quantity == 10
+
+
+def test_cash_on_delivery_order_is_confirmed_without_payment(client, db, customer, catalog_data):
+    h, address_id = _setup(client, customer[1], catalog_data)
+    shirt = catalog_data["cotton-casual-t-shirt"]
+    client.post("/api/cart/items", headers=h, json={"product_id": shirt.id, "quantity": 2})
+
+    r = client.post("/api/orders/checkout", headers=h, json={"address_id": address_id, "payment_method": "COD"})
+    assert r.status_code == 201, r.text
+    order = r.json()
+    assert order["payment_method"] == "COD"
+    assert order["status"] == "PROCESSING" and order["paid_at"] is None
+
+    # Not offered for online payment, and never expired as "unpaid".
+    r = client.post("/api/payments/razorpay/order", headers=h, json={"order_number": order["order_number"]})
+    assert r.status_code in (409, 503)
+    db.query(Order).filter_by(order_number=order["order_number"]).update(
+        {Order.created_at: utcnow() - timedelta(hours=2)}
+    )
+    db.commit()
+    assert cancel_stale_pending_orders(db) == 0
+
+    # The customer can still cancel until it ships, which releases the stock.
+    db.refresh(shirt)
+    reserved = shirt.stock_quantity
+    r = client.post(f"/api/orders/{order['order_number']}/cancel", headers=h)
+    assert r.json()["status"] == "CANCELLED"
+    db.refresh(shirt)
+    assert shirt.stock_quantity == reserved + 2
+
+
+def test_online_is_the_default_payment_method(client, customer, catalog_data):
+    h, address_id = _setup(client, customer[1], catalog_data)
+    client.post("/api/cart/items", headers=h, json={"product_id": catalog_data["cotton-casual-t-shirt"].id})
+    order = client.post("/api/orders/checkout", headers=h, json={"address_id": address_id}).json()
+    assert order["payment_method"] == "ONLINE" and order["status"] == "PENDING_PAYMENT"

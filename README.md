@@ -46,7 +46,7 @@ python -m app.db.seed.products
 python -m app.cli create-admin --email you@example.com --name "Your Name"
 python -m app.ml.intent.train              # ~1 minute; also trained automatically on first use
 python -m app.cli index-embeddings         # semantic search vectors
-uvicorn app.main:app --reload              # http://localhost:8000/docs
+uvicorn app.main:app --reload --port 8001  # http://localhost:8001/docs
 
 # 3. Background worker (another terminal, in backend/)
 celery -A app.worker worker --loglevel=info --pool=solo   # --pool=solo is for Windows
@@ -89,6 +89,7 @@ Without Razorpay or Cloudinary keys, those endpoints return a clear `503` and th
 ### Shopping
 - Category tree, keyword search, price and attribute filters with live counts, sorting, pagination
 - Cart with stock checks; free shipping over ₹999
+- Pay online with Razorpay, or cash on delivery
 - Checkout reserves stock with row locks; unpaid orders are cancelled after 30 minutes and their stock released
 - Order history; addresses are copied onto each order so history never changes
 
@@ -106,18 +107,25 @@ A payment that arrives after its order expired is recorded and flagged **Refund 
 - A plain-language spoken summary for every product, with a Listen button
 - Filters apply only when submitted, and the filter form works without JavaScript
 - Large-text and high-contrast modes, strong focus rings, 40–44 px targets, reduced-motion support
-- Keyboard shortcuts: `/` search, `Alt+C` cart, `Alt+V` voice, `?` help
+- Keyboard shortcuts: `/` search, `Alt+C` cart, `Alt+V` start or pause voice, `?` help
+- Atkinson Hyperlegible typeface (designed by the Braille Institute for low-vision readers), thick outlines on every control
 
-### Voice commands
-Press the microphone button (or `Alt+V`), speak, and press it again. Examples: “show me electronics under 30000”, “add two of these to my cart”, “what's in my cart”, “read the description”, “go to checkout”. A typed-command box gives the same features without a microphone.
+### Voice shopping (hands-free)
+When VocaMart opens it asks for a single key press or tap (browsers don't let a page speak before one). After that the assistant keeps listening and holds a conversation, so a blind shopper can go from search to a placed order without touching anything:
 
-How it works:
+- **Search:** "show me shoes under 3000". Results are read as a numbered list that matches the numbers on screen.
+- **Follow-ups:** "number two", "next", "previous", "describe it", "how much is it", "add it to my cart", "add number three to my cart".
+- **Checkout by voice:** "checkout" reads the cart, asks for a delivery address field by field if there isn't one (PIN and phone are spoken digit by digit and read back), asks how to pay, and confirms before placing the order. Cash on delivery completes entirely by voice.
+- **Any time:** "stop" interrupts speech, "repeat", "help", "where am I", "go back", "my orders", and "stop listening" / "Hey VocaMart" to pause and wake it.
 
-1. The browser records audio and converts it to 16 kHz mono WAV, so no ffmpeg is needed on the server.
-2. librosa resamples it, trims silence and normalises the volume.
-3. Whisper transcribes the speech.
-4. A fastText-style PyTorch model (hashed word and character n-grams → `EmbeddingBag` → MLP) classifies one of 9 intents. It trains in about a minute on generated commands. Measured on 20 handwritten phrases it never saw, it gets 100% right. That test set is small, so treat the figure as a sanity check rather than a benchmark.
-5. Category, brand, colour, price range and quantity are extracted against the live catalog, and the command is carried out.
+Replies are spoken with the browser's speech synthesis, or sent to the user's screen reader instead (a setting on the Accessibility page).
+
+How listening works:
+
+1. **Browser recognition** (Chrome, Edge, Safari): the Web Speech API in continuous mode. Fast, and no load on the server; Chrome and Edge send the audio to their makers' speech services.
+2. **Whisper fallback** (other browsers, or by choice): the page detects when you start and stop talking, converts the recording to 16 kHz mono WAV, and posts it to `/api/voice/transcribe`. librosa resamples, trims and normalises it, and Whisper transcribes it.
+
+The conversation itself (results, numbers, checkout and address dialogs) runs in the browser (`components/voice/assistant.tsx`). Open-ended commands go to `/api/voice/text`, where a fastText-style PyTorch model (hashed word and character n-grams → `EmbeddingBag` → MLP) classifies one of 9 intents. It trains in about a minute on generated commands; on 20 handwritten phrases it never saw it gets 100% right, which is a sanity check rather than a benchmark. Category, brand, colour, price range and quantity are extracted against the live catalog.
 
 ### AI for admins
 - **Semantic search:** product text is embedded with MiniLM into pgvector (HNSW, cosine). A keyword search with no matches falls back to similar products, and "Search by meaning" ranks results by similarity.

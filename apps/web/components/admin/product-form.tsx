@@ -127,12 +127,12 @@ export function ProductForm({ categories, onCreated }: { categories: Category[];
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-4" aria-labelledby="new-product-heading">
-      <h2 id="new-product-heading" className="text-lg font-semibold">Add a product</h2>
+      <h2 id="new-product-heading" className="text-2xl font-extrabold">Add a product</h2>
       <FormError ref={errorRef} message={error} />
       <div>
         <label htmlFor="np-category" className="block font-medium">Category <span aria-hidden="true" className="text-destructive">*</span></label>
         <select id="np-category" required value={categorySlug} onChange={(e) => setCategorySlug(e.target.value)}
-          className="h-11 w-full rounded-lg border border-input bg-background px-2">
+          className="h-11 w-full rounded-lg border border-input shadow-sm bg-card px-2">
           <option value="">Choose a category</option>
           {flat.map((c) => <option key={c.id} value={c.slug}>{c.name}</option>)}
         </select>
@@ -142,7 +142,7 @@ export function ProductForm({ categories, onCreated }: { categories: Category[];
         <Field label="Price (₹)" name="price" type="number" min={1} step="0.01" required />
         <Field label="Stock" name="stock_quantity" type="number" min={0} defaultValue={0} />
       </div>
-      <fieldset className="rounded-lg border p-3 space-y-2">
+      <fieldset className="rounded-lg border border-input shadow-sm bg-card p-4 space-y-2">
         <legend className="px-1 font-medium">AI assistance</legend>
         <div className="flex flex-wrap items-center gap-3">
           <label htmlFor="np-photo" className="text-sm">Suggest attributes from a photo</label>
@@ -157,7 +157,7 @@ export function ProductForm({ categories, onCreated }: { categories: Category[];
       <div>
         <label htmlFor="np-desc" className="block font-medium">Description</label>
         <textarea id="np-desc" rows={4} value={description} onChange={(e) => setDescription(e.target.value)}
-          className="w-full rounded-lg border border-input bg-background p-3" />
+          className="w-full rounded-lg border border-input shadow-sm bg-card p-3" />
       </div>
       {detail && detail.attributes.length > 0 && (
         <fieldset className="grid gap-4 sm:grid-cols-3">
@@ -170,7 +170,7 @@ export function ProductForm({ categories, onCreated }: { categories: Category[];
               </label>
               <select id={`np-${attribute.slug}`} value={attrs[attribute.slug] ?? ""}
                 onChange={(e) => setAttrs((p) => ({ ...p, [attribute.slug]: e.target.value }))}
-                className="h-10 w-full rounded-lg border border-input bg-background px-2">
+                className="h-12 w-full rounded-lg border border-input shadow-sm bg-card px-2">
                 <option value="">Not set</option>
                 {attribute.values.map((v) => <option key={v.slug} value={v.slug}>{v.value}</option>)}
               </select>

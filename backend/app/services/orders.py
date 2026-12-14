@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
 from app.core.security import utcnow
-from app.models import Address, Cart, Order, OrderItem, OrderStatus, Product, User
+from app.models import Address, Cart, Order, OrderItem, OrderStatus, PaymentMethod, Product, User
 from app.services.cart import shipping_fee_for
 
 
@@ -17,7 +17,7 @@ class OrderError(ValueError):
 S = OrderStatus
 ALLOWED_TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
     S.PENDING_PAYMENT: {S.PAID, S.PAYMENT_FAILED, S.CANCELLED},
-    S.PAYMENT_FAILED: {S.PAID, S.CANCELLED},
+    S.PAYMENT_FAILED: {S.PAID, S.PENDING_PAYMENT, S.CANCELLED},
     S.PAID: {S.PROCESSING, S.CANCELLED},
     S.PROCESSING: {S.SHIPPED, S.CANCELLED},
     S.SHIPPED: {S.DELIVERED},
@@ -58,7 +58,16 @@ def _address_snapshot(address: Address) -> dict:
     return {f: getattr(address, f) for f in fields}
 
 
-def checkout(db: Session, user: User, address_id: int) -> Order:
+def checkout(
+    db: Session,
+    user: User,
+    address_id: int,
+    payment_method: PaymentMethod = PaymentMethod.ONLINE,
+) -> Order:
+    """Turn the cart into an order and reserve its stock.
+
+    Online orders wait for payment; cash-on-delivery orders are confirmed at once.
+    """
     address = db.scalar(
         select(Address).where(Address.id == address_id, Address.user_id == user.id)
     )
@@ -84,7 +93,8 @@ def checkout(db: Session, user: User, address_id: int) -> Order:
     order = Order(
         order_number=generate_order_number(),
         user_id=user.id,
-        status=OrderStatus.PENDING_PAYMENT,
+        status=OrderStatus.PROCESSING if payment_method == PaymentMethod.COD else OrderStatus.PENDING_PAYMENT,
+        payment_method=payment_method,
         currency=settings.currency,
         shipping_address=_address_snapshot(address),
         subtotal=Decimal("0.00"),
@@ -155,8 +165,22 @@ def transition(db: Session, order: Order, new_status: OrderStatus, commit: bool 
     return order
 
 
+def amount_paid(order: Order) -> Decimal:
+    """What has been paid online so far (big orders are paid in parts)."""
+    from app.models.payment import PaymentStatus
+
+    return sum((p.amount for p in order.payments if p.status == PaymentStatus.CAPTURED), Decimal("0.00"))
+
+
 def cancel_by_customer(db: Session, order: Order) -> Order:
-    if order.status not in CUSTOMER_CANCELLABLE:
+    if amount_paid(order) > 0 and order.status in (OrderStatus.PENDING_PAYMENT, OrderStatus.PAYMENT_FAILED):
+        raise OrderError(
+            "Part of this order is already paid, so it can't be cancelled online. "
+            "Pay the rest, or contact support for a refund."
+        )
+    # Cash-on-delivery orders can be cancelled until they ship.
+    cod_unshipped = order.payment_method == PaymentMethod.COD and order.status == OrderStatus.PROCESSING
+    if order.status not in CUSTOMER_CANCELLABLE and not cod_unshipped:
         raise OrderError(
             "This order can no longer be cancelled online. Please contact support."
         )
@@ -177,6 +201,13 @@ def cancel_stale_pending_orders(db: Session, older_than_minutes: int | None = No
         )
         .options(*ORDER_LOAD)
     ).all()
+    # Paid after all, with the browser closed before it could say so? Ask Razorpay first.
+    from app.services import payments
+
+    for order in stale:
+        payments.reconcile(db, order)
+    # Paid, or partly paid (a big order paid in parts): keep it.
+    stale = [o for o in stale if o.status in (OrderStatus.PENDING_PAYMENT, OrderStatus.PAYMENT_FAILED) and amount_paid(o) == 0]
     for order in stale:
         transition(db, order, OrderStatus.CANCELLED, commit=False)
     db.commit()

@@ -7,27 +7,13 @@ from app.models import (
     AttributeValue,
     Category,
 )
+from app.core.text import slugify
+from app.db.seed.catalog_data import ATTRIBUTE_VALUES, CATEGORIES, CATEGORY_ATTRIBUTES
 from app.models.category_attribute_definition import CategoryAttributeDefinition
 
 
 def seed_categories(db):
-    categories = [
-        {
-            "name": "Clothing",
-            "slug": "clothing",
-            "description": "Clothing and apparel products",
-        },
-        {
-            "name": "Shoes",
-            "slug": "shoes",
-            "description": "Footwear and shoes",
-        },
-        {
-            "name": "Electronics",
-            "slug": "electronics",
-            "description": "Electronic devices and accessories",
-        },
-    ]
+    categories = [{"name": n, "slug": slug, "description": d} for n, slug, d in CATEGORIES]
 
     for data in categories:
         existing = db.scalar(
@@ -93,23 +79,7 @@ def seed_attribute_definitions(db):
     db.commit()
 
 def seed_category_attributes(db):
-    category_attributes = {
-        "clothing": [
-            ("color", False),
-            ("size", True),
-            ("material", False),
-        ],
-        "shoes": [
-            ("color", False),
-            ("size", True),
-            ("material", False),
-        ],
-        "electronics": [
-            ("brand", True),
-            ("ram", False),
-            ("storage", False),
-        ],
-    }
+    category_attributes = CATEGORY_ATTRIBUTES
 
     for category_slug, attributes in category_attributes.items():
         category = db.scalar(
@@ -149,14 +119,7 @@ def seed_category_attributes(db):
     db.commit()
 
 def seed_attribute_values(db):
-    attribute_values = {
-        "color": ["Black", "White", "Blue", "Red"],
-        "size": ["S", "M", "L", "XL"],
-        "material": ["Cotton", "Leather", "Mesh"],
-        "brand": ["Samsung", "Apple", "Lenovo"],
-        "ram": ["4", "8", "16"],
-        "storage": ["128", "256", "512"],
-    }
+    attribute_values = ATTRIBUTE_VALUES
 
     for attribute_slug, values in attribute_values.items():
         attribute = db.scalar(
@@ -169,7 +132,7 @@ def seed_attribute_values(db):
             continue
 
         for value in values:
-            value_slug = value.lower().replace(" ", "-")
+            value_slug = slugify(value)
 
             existing = db.scalar(
                 select(AttributeValue).where(

@@ -35,6 +35,7 @@ class TransformerEmbedder:
 
 _embedder: Embedder | None = None
 _lock = threading.Lock()
+_warming = threading.Event()
 
 
 def get_embedder() -> Embedder:
@@ -44,6 +45,25 @@ def get_embedder() -> Embedder:
             if _embedder is None:
                 _embedder = TransformerEmbedder(settings.embedding_model)
     return _embedder
+
+
+def embedder_ready() -> bool:
+    """Whether the model is loaded, so a request can use it without waiting."""
+    return _embedder is not None
+
+
+def warm_embedder_in_background() -> None:
+    """Start loading the model without blocking; later requests can then use it."""
+    if _embedder is None and not _warming.is_set():
+        _warming.set()
+        threading.Thread(target=_warm, name="embedder-warm", daemon=True).start()
+
+
+def _warm() -> None:
+    try:
+        get_embedder()
+    except Exception:  # missing ML packages or no network: keyword search still works
+        _warming.clear()
 
 
 def set_embedder(embedder: Embedder | None) -> None:

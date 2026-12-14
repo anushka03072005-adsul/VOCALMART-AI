@@ -40,15 +40,21 @@ def accessible_description(product: Product) -> str:
         f"{product.name}.",
         f"Category: {product.category.name}.",
         f"Price: {format_price_spoken(product.price)}.",
-        f"{stock_phrase(product.stock_quantity)}.",
     ]
+    mrp = getattr(product, "mrp", None)
+    if mrp and mrp > product.price:
+        off = round((1 - product.price / mrp) * 100)
+        if off >= 3:
+            parts.append(f"That's {off} percent off the usual {format_price_spoken(mrp)}.")
+    rating = getattr(product, "rating", None)
+    if rating:
+        count = getattr(product, "rating_count", 0) or 0
+        from_count = f", from {count} rating{'s' if count != 1 else ''}" if count else ""
+        parts.append(f"Rated {float(rating):.1f} out of 5{from_count}.")
+    parts.append(f"{stock_phrase(product.stock_quantity)}.")
     attrs = product_attributes(product)
     if attrs:
         parts.append(" ".join(f"{name}: {value}." for name, value in attrs))
-    if product.images:
-        parts.append(
-            f"{len(product.images)} product image{'s' if len(product.images) != 1 else ''} available."
-        )
     if product.description:
         desc = product.description.strip()
         parts.append(desc if desc.endswith(".") else desc + ".")

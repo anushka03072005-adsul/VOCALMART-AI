@@ -74,6 +74,14 @@ def test_search_command_with_category_and_price(client, catalog_data):
     assert r["intent"] == "search"
     assert r["action"]["url"] == "/products?category=electronics&max_price=30000"
     assert "Found 1 result" in r["speech"] and "Samsung Galaxy Smartphone" in r["speech"]
+    # Results come back numbered, matching the results page, for "number one" follow-ups.
+    assert "1: Samsung Galaxy Smartphone" in r["speech"] and "Say a number" in r["speech"]
+    assert [p["slug"] for p in r["products"]] == ["samsung-galaxy-smartphone"]
+    assert r["products"][0]["in_stock"] is True
+
+
+def test_non_search_commands_return_no_products(client, catalog_data):
+    assert say(client, "help")["products"] == []
 
 
 def test_search_command_free_text(client, catalog_data):
@@ -124,7 +132,7 @@ def test_help_and_navigation(client, catalog_data):
 
 def test_audio_command_endpoint(client, catalog_data, monkeypatch):
     class FakeTranscriber:
-        def transcribe(self, audio):
+        def transcribe(self, audio, lang="en"):
             assert audio.dtype == np.float32
             return "show me shoes"
 
@@ -140,3 +148,75 @@ def test_audio_command_endpoint(client, catalog_data, monkeypatch):
 
     r = client.post("/api/voice/command", files={"audio": ("x.wav", wav_bytes(silent=True), "audio/wav")})
     assert r.status_code == 400
+
+
+def test_transcribe_endpoint_returns_words_only(client, monkeypatch):
+    class FakeTranscriber:
+        def transcribe(self, audio, lang="en"):
+            return "number two"
+
+    monkeypatch.setattr(asr, "get_transcriber", lambda: FakeTranscriber())
+    r = client.post("/api/voice/transcribe", files={"audio": ("s.wav", wav_bytes(), "audio/wav")})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"transcript": "number two"}
+
+    r = client.post("/api/voice/transcribe", files={"audio": ("s.wav", wav_bytes(silent=True), "audio/wav")})
+    assert r.status_code == 400
+
+
+def test_buy_with_a_budget_is_a_search_not_add_to_cart(client, catalog_data):
+    r = say(client, "I want to buy a laptop and my budget is 50000 so can you show me any laptops in that range")
+    assert r["intent"] == "search"
+    # The only laptop costs more: say so, and offer the cheapest instead of a dead end.
+    assert "don't have any" in r["speech"] and "Lenovo Laptop" in r["speech"]
+    assert "sort=price_asc" in r["action"]["url"]
+
+
+def test_navigation_words_are_not_search_terms(client, catalog_data):
+    r = say(client, "go to shoes")
+    assert r["intent"] == "search"
+    assert r["action"]["url"] == "/products?category=shoes"
+
+
+# ---------- languages and mishearings ----------
+
+@pytest.fixture
+def fresh_vocabulary(monkeypatch):
+    from app.services import voice
+
+    monkeypatch.setattr(voice, "_VOCAB", (0.0, []))
+
+
+def test_replies_in_hindi_and_marathi(client, catalog_data):
+    r = say(client, "show me electronics under 30000", lang="hi")
+    assert r["intent"] == "search" and "नतीजे मिले" in r["speech"] and "रुपये" in r["speech"]
+    r = say(client, "show me electronics under 30000", lang="mr")
+    assert "निकाल मिळाले" in r["speech"]
+    r = say(client, "read the description", product_slug="lenovo-laptop", lang="hi")
+    assert "कीमत" in r["speech"]
+    # English stays the default, and an unknown language is refused.
+    assert "Found" in say(client, "show me electronics")["speech"]
+    assert client.post("/api/voice/text", json={"text": "help", "lang": "fr"}).status_code == 422
+
+
+def test_lakh_budget(client, catalog_data):
+    assert extract_price("laptops under 1 lakh")[1] == 100000
+    assert extract_price("phones under 1.5 lakh")[1] == 150000
+
+
+def test_misheard_words_are_corrected(client, db, catalog_data, fresh_vocabulary):
+    from app.services.voice import correct_text
+
+    fixed, changes = correct_text(db, "show me a lap top")
+    assert "laptop" in fixed
+    fixed, changes = correct_text(db, "samsng phone")
+    assert fixed.startswith("samsung") and ("samsng", "samsung") in changes
+    # Words already known are left alone.
+    assert correct_text(db, "nike running shoes")[1] == []
+
+
+def test_vocabulary_endpoint(client, catalog_data, fresh_vocabulary):
+    r = client.get("/api/voice/vocabulary")
+    assert r.status_code == 200
+    words = r.json()
+    assert "samsung" in words and "laptop" in words

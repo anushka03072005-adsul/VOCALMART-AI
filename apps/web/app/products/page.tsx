@@ -39,7 +39,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
 
   const query = new URLSearchParams(params);
   query.set("page", String(page));
-  query.set("page_size", "12");
+  query.set("page_size", "24");
 
   let results: ProductPage | null = null;
   let error: string | null = null;
@@ -60,24 +60,29 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
     : "";
 
   return (
-    <div className="grid gap-8 md:grid-cols-[16rem_1fr]">
-      <aside>
+    <div className="grid gap-6 md:grid-cols-[16rem_1fr]">
+      <aside className="order-last md:order-none">
         <Filters state={state} facets={results?.facets ?? []} categories={categories} />
       </aside>
       <section aria-labelledby="results-heading">
-        <h1 id="results-heading" className="text-2xl font-bold">
+        <h1 id="results-heading" className="text-2xl font-bold sm:text-3xl">
           {title}
         </h1>
         {error ? (
           <p role="alert" className="mt-4 text-destructive">{error}</p>
         ) : (
           <>
-            <p className="mt-1 mb-6 text-muted-foreground">{summary}</p>
+            <p className="mt-1 mb-4 text-muted-foreground">
+              {summary} {total > 0 && <span>Say a number, like “number two”, to hear about a product.</span>}
+            </p>
             <ResultsAnnouncer message={`${title}. ${summary}`} />
             {total === 0 ? (
-              <p>No products match. Try a different search or remove a filter.</p>
+              <div className="sticker p-6">
+                <p className="text-xl font-bold">Nothing matches that.</p>
+                <p className="mt-1">Try different words, remove a filter, or say “show me everything”.</p>
+              </div>
             ) : (
-              <ProductGrid products={results!.items} headingLevel={2} />
+              <ProductGrid products={results!.items} headingLevel={2} columns={3} />
             )}
             <Pagination page={page} pages={results?.pages ?? 0} params={params} />
           </>

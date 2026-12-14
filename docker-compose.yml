@@ -44,7 +44,7 @@ services:
       - path: ./backend/.env
         required: false
     ports:
-      - "8000:8000"
+      - "8001:8000"
     volumes:
       - hf_cache:/app/.cache/huggingface
     depends_on:

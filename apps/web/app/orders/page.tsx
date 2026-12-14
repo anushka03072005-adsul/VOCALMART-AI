@@ -20,7 +20,8 @@ export default function OrdersPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Your orders</h1>
+      <h1 className="text-4xl font-extrabold">Your orders</h1>
+      <p className="text-lg text-muted-foreground">Say “my orders” to hear them.</p>
       {orders.length === 0 ? (
         <p>You haven’t placed any orders yet.</p>
       ) : (

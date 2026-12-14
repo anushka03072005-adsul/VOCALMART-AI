@@ -52,6 +52,16 @@ class Product(Base):
         nullable=False,
     )
 
+    # List price before discount ("M.R.P."); None when not discounted.
+    mrp: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+
+    # Average customer rating out of 5, and how many ratings it's based on.
+    rating: Mapped[Decimal | None] = mapped_column(Numeric(2, 1), nullable=True)
+    rating_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+
+    # Small image for product lists; falls back to the primary image.
+    thumbnail_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
     stock_quantity: Mapped[int] = mapped_column(
         Integer,
         default=0,

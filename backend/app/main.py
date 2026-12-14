@@ -1,4 +1,5 @@
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response, status
@@ -6,6 +7,7 @@ from fastapi.responses import JSONResponse
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from app.api.router import api_router
 from app.core.config import settings
@@ -31,6 +33,25 @@ def _preload_models() -> None:
     log.info("Voice models loaded")
 
 
+def _warm_up() -> None:
+    """Do the slow first-time work before anyone is waiting on it: open a pooled
+    database connection, run a catalog search, and load the intent model."""
+    try:
+        from app.db.database import SessionLocal
+        from app.services import catalog
+
+        with SessionLocal() as db:
+            catalog.search_products(db, q="warm up", page_size=1)
+    except Exception:
+        log.warning("Database warm-up failed", exc_info=True)
+    try:
+        from app.ml.intent.predictor import get_predictor
+
+        get_predictor()
+    except Exception:
+        log.warning("Couldn't preload the intent model; it will load on first use", exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     problems = settings.production_problems()
@@ -40,6 +61,10 @@ async def lifespan(_: FastAPI):
         log.debug("Development setting: %s", problem)
     if settings.preload_models:
         await run_in_threadpool(_preload_models)
+    else:
+        # In the background, so start-up isn't delayed but the first visitor
+        # doesn't pay for it either.
+        threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
     yield
 
 
@@ -63,6 +88,17 @@ app.add_middleware(
 app.include_router(api_router)
 
 ML_PACKAGES = {"torch", "transformers", "librosa", "soundfile", "cv2", "numpy", "PIL"}
+
+
+@app.exception_handler(OperationalError)
+async def database_unavailable(request: Request, exc: OperationalError):
+    """The database is restarting or unreachable: say so, instead of a bare 500."""
+    log.warning("Database unavailable for %s %s: %s", request.method, request.url.path, exc.orig)
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "The store is restarting its database. Please try again in a few seconds."},
+        headers={"Retry-After": "5"},
+    )
 
 
 @app.exception_handler(ModuleNotFoundError)
