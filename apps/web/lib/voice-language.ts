@@ -79,7 +79,7 @@ const EN_FIXES: [RegExp, string][] = [
   [/^(ad|at|and|had)\s+(it|this|that)\b/g, "add $2"],
   [/^(ad|at)\s+to\b/g, "add to"],
   [/^(by|bye)\s+(a|an|the|some|me)\b/g, "buy $2"],
-  [/\bnumber\s+(to|too|tu)\b/g, "number two"],
+  [/\bnumber\s+(to|too|tu|do)\b/g, "number two"],
   [/\bnumber\s+(for|fore|far)\b/g, "number four"],
   [/\bnumber\s+(won|wan)\b/g, "number one"],
   [/\bnumber\s+(tree|free)\b/g, "number three"],
@@ -171,7 +171,14 @@ function numbersToDigits(text: string): string {
     if (value !== null) out.push(String(Math.round(value)));
     value = null;
   };
-  for (const w of words) {
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    // "डाल दो", "कर दो", "दिखा दो": here "दो" means "give", not two.
+    if ((w === "दो" || w === "दे") && i > 0 && !(words[i - 1] in NUMBER_WORDS) && !/^(नंबर|नम्बर|number|\d+)$/.test(words[i - 1])) {
+      flush();
+      out.push(w);
+      continue;
+    }
     const n = /^\d+(\.\d+)?$/.test(w) ? Number(w) : NUMBER_WORDS[w];
     const m = MULTIPLIERS[w];
     if (n !== undefined) {
@@ -300,7 +307,7 @@ const WORDS: [string, string][] = [
 const FILLERS = new Set(
   `मुझे मेरे मेरा मेरी लिए कोई कुछ एक का की के को है हैं हो था में से पर जी प्लीज़ प्लीज कृपया तो भी जरा ज़रा
   मला माझ्या माझ्यासाठी काही एखादा एखादी एखादे आहे आहेत का ची चा चे च्या ला ने त मध्ये वर पण सुद्धा जरा कृपया
-  करो करिए करें कीजिए करा कर दे द्या दो देना ना हो हा`.split(/\s+/),
+  करो करिए करें कीजिए करा कर दे द्या दो देना ना हो हा क्या काय कुछ मधून मधील मधे`.split(/\s+/),
 );
 
 // Marathi joins endings onto words ("फोनची", "बुटांचे"): try without them.
@@ -349,11 +356,59 @@ function transliterate(word: string): string {
   return out;
 }
 
+// Hindi and Marathi words as the recogniser may write them in English letters.
+// Words that are also English ("me", "do", "he", "main") only count once the
+// phrase is clearly Hindi or Marathi.
+const ROMAN: Record<string, string> = {
+  // Hindi
+  kar: "कर", mujhe: "मुझे", mujhko: "मुझे", mera: "मेरा", mere: "मेरे", meri: "मेरी", kya: "क्या", hai: "है", hain: "हैं",
+  dikhao: "दिखाओ", dikhaao: "दिखाओ", dikhaiye: "दिखाइए", dikhayiye: "दिखाइए", dikha: "दिखा", chahiye: "चाहिए", chahie: "चाहिए",
+  agla: "अगला", agle: "अगले", agli: "अगली", aage: "आगे", pichla: "पिछला", wapas: "वापस", vapas: "वापस", jao: "जाओ",
+  peeche: "पीछे", haan: "हाँ", nahi: "नहीं", nahin: "नहीं", nai: "नहीं", mein: "में", kam: "कम",
+  tak: "तक", zyada: "ज़्यादा", jyada: "ज़्यादा", upar: "ऊपर", neeche: "नीचे", niche: "नीचे", dalo: "डालो", daalo: "डालो",
+  daal: "डाल", jodo: "जोड़ो", hatao: "हटाओ", hata: "हटा", nikalo: "निकालो", batao: "बताओ", bataiye: "बताइए",
+  bata: "बता", iske: "इसके", iska: "इसका", isko: "इसको", ise: "इसे", isse: "इसे", baare: "बारे", bare: "बारे",
+  kitne: "कितने", kitna: "कितना", keemat: "कीमत", kimat: "कीमत", daam: "दाम", madad: "मदद", phir: "फिर", fir: "फिर",
+  dobara: "दोबारा", bolo: "बोलो", ruko: "रुको", rukiye: "रुकिए", karo: "करो", kariye: "करिए", nambar: "नंबर",
+  pehla: "पहला", pahla: "पहला", pehle: "पहले", doosra: "दूसरा", dusra: "दूसरा", doosre: "दूसरे", teesra: "तीसरा",
+  tisra: "तीसरा", chautha: "चौथा", aakhri: "आखिरी", akhri: "आखिरी", hazaar: "हज़ार", hazar: "हज़ार", hajar: "हजार",
+lakh: "लाख", rupaye: "रुपये", rupay: "रुपये", rupye: "रुपये", teen: "तीन", paanch: "पांच",
+  panch: "पांच", das: "दस", bees: "बीस", tees: "तीस", chalis: "चालीस", pachas: "पचास", joote: "जूते", jute: "जूते",
+  kapde: "कपड़े", ghadi: "घड़ी", lal: "लाल", kala: "काला", kaala: "काला", kale: "काले", safed: "सफ़ेद", neela: "नीला",
+  kahan: "कहाँ", kaha: "कहाँ", hoon: "हूँ", hun: "हूँ", bhasha: "भाषा", badlo: "बदलो", badal: "बदल", sasta: "सस्ता",
+  saste: "सस्ते", wala: "वाला", wale: "वाले", wali: "वाली", vala: "वाला", ji: "जी", theek: "ठीक", thik: "ठीक",
+  // Marathi
+  mala: "मला", maza: "माझा", majha: "माझा", maze: "माझे", majhe: "माझे", mazi: "माझी", majhi: "माझी", mazya: "माझ्या",
+  majhya: "माझ्या", kay: "काय", aahe: "आहे", ahe: "आहे", dakhva: "दाखवा", dakhava: "दाखवा", dakhwa: "दाखवा",
+  pahije: "पाहिजे", hava: "हवा", havi: "हवी", pudhcha: "पुढचा", pudhacha: "पुढचा", pudhe: "पुढे",
+  mage: "मागे", hoy: "होय", nako: "नको", taka: "टाका", taak: "टाका", ghala: "घाला", kadha: "काढा", sanga: "सांगा",
+  sang: "सांग", yabaddal: "याबद्दल", kimmat: "किंमत", kiti: "किती", madat: "मदत", punha: "पुन्हा", thamba: "थांबा",
+  thamb: "थांब", kuthe: "कुठे", aat: "आत", atle: "आतले", peksha: "पेक्षा", kami: "कमी", jast: "जास्त",
+  paryant: "पर्यंत", hajaranchya: "हजारांच्या", badla: "बदला", kara: "करा", madhe: "मध्ये", madhye: "मध्ये",
+  madhun: "मधून", pahila: "पहिला", vis: "वीस", ghadyal: "घड्याळ", chalel: "चालेल",
+  barobar: "बरोबर", ani: "आणि", ajun: "अजून", aankhi: "आणखी",
+};
+const ROMAN_WEAK: Record<string, string> = {
+  me: "में", main: "मैं", do: "दो", se: "से", ka: "का", ki: "की", ke: "के", ko: "को", he: "हे", ho: "हो", ja: "जा",
+  char: "चार", cart: "कार्ट", kart: "कार्ट", card: "कार्ट", order: "ऑर्डर", orders: "ऑर्डर", number: "नंबर",
+  phone: "फोन", ha: "हा", mai: "में", dal: "डाल", han: "हाँ", mi: "मी", don: "दोन", boot: "बूट", have: "हवे", de: "दे", na: "ना",
+};
+
+/** Hindi or Marathi in English letters, or mixed with English words, written in Devanagari. */
+function toDevanagari(text: string): string {
+  const words = normalise(text).split(" ");
+  const hasDevanagari = /[ऀ-ॿ]/.test(text);
+  const strong = words.some((w) => w in ROMAN);
+  if (!hasDevanagari && !strong) return text;
+  return words.map((w) => ROMAN[w] ?? ROMAN_WEAK[w] ?? w).join(" ");
+}
+
 /**
  * Turn what a shopper said in Hindi or Marathi into the English command the
  * assistant understands. English passes through with mishearings fixed.
  */
 export function toCommand(text: string, lang: Lang): string {
+  if (lang !== "en") text = toDevanagari(text);
   if (lang === "en" || !/[ऀ-ॿ]/.test(text)) return fixMishearings(text);
 
   let t = normalise(text).replace(/[।॥]/g, " ");

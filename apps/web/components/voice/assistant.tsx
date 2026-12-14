@@ -103,6 +103,8 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const langRef = useRef<Lang>(prefs.language);
   const m = useCallback(() => messages(langRef.current), []);
   const money = useCallback((amount: string | number) => sayPrice(amount, langRef.current), []);
+  // Set when the browser can't listen in the chosen language and we listen in another.
+  const fallbackFrom = useRef<Lang | null>(null);
   // Shop words from the catalog, for choosing between the recogniser's guesses.
   const vocabulary = useRef<Set<string>>(new Set());
 
@@ -141,6 +143,15 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     deps.current = { router, pathname, user, logout, refreshCart, prefs };
     langRef.current = prefs.language;
+    const rec = recognition.current;
+    if (rec && fallbackFrom.current === null && rec.lang !== speechLang(prefs.language)) {
+      rec.lang = speechLang(prefs.language);
+      try {
+        rec.abort(); // restarts in the new language
+      } catch {
+        /* not running */
+      }
+    }
   }, [router, pathname, user, logout, refreshCart, prefs]);
 
   const setStatus = useCallback((s: AssistantStatus) => {
@@ -543,6 +554,7 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const setLanguage = useCallback(
     (lang: Lang) => {
       langRef.current = lang;
+      fallbackFrom.current = null;
       setPref("language", lang);
       setPref("languageChosen", true);
       const rec = recognition.current;
@@ -775,10 +787,11 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       const controller = new AbortController();
       inFlight.current = controller;
       busy.current = true;
-      addLog("you", text);
       setInterim("");
       // Mishearings fixed ("my car" -> "my cart"); Hindi and Marathi turned into commands.
       const command = toCommand(text, langRef.current);
+      // Show what was understood too, so a wrong turn is easy to spot.
+      addLog("you", normalise(command) === normalise(text) ? text : `${text}  →  ${command}`);
       const msg = m();
       try {
         await understand(command, text);
@@ -873,6 +886,21 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         if (speaking.current && BARGE_IN.test(partial)) interrupt();
       };
       rec.onerror = (e) => {
+        if (e.error === "language-not-supported" && rec.lang !== "en-IN") {
+          // No Marathi recognition: Hindi recognition writes Marathi in the same script.
+          // No Hindi either: English recognition, which writes Hindi in English letters (understood too).
+          fallbackFrom.current = langRef.current;
+          rec.lang = rec.lang === "mr-IN" ? "hi-IN" : "en-IN";
+          const lang = langRef.current;
+          say(
+            lang === "en"
+              ? m().wentWrong("")
+              : lang === "mr"
+                ? "हा ब्राउझर मराठी ऐकू शकत नाही, म्हणून मी दुसऱ्या भाषेत ऐकत आहे. सर्वोत्तम अनुभवासाठी Google Chrome वापरा."
+                : "यह ब्राउज़र हिंदी नहीं सुन सकता, इसलिए मैं दूसरी तरह सुन रहा हूँ। सबसे अच्छे अनुभव के लिए Google Chrome इस्तेमाल कीजिए।",
+          );
+          return; // onend restarts it in the fallback language
+        }
         if (e.error === "not-allowed" || e.error === "service-not-allowed") {
           wantListening.current = false;
           say(m().micBlocked);
