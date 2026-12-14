@@ -2,7 +2,9 @@ from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import DB, CurrentUser
 from app.schemas.order import CheckoutRequest, OrderOut
+from app.models import PaymentStatus
 from app.services import orders as order_service
+from app.services import payments
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -26,6 +28,10 @@ def get_my_order(order_number: str, user: CurrentUser, db: DB):
     order = order_service.get_order(db, order_number, user=user)
     if order is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Order not found")
+    if order.status in payments.PAYABLE and any(p.status == PaymentStatus.CREATED for p in order.payments):
+        # Paid, but the browser closed before telling us? Ask Razorpay.
+        payments.reconcile(db, order)
+        order = order_service.get_order(db, order_number, user=user)
     return order
 
 

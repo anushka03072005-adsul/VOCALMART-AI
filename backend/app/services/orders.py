@@ -201,8 +201,13 @@ def cancel_stale_pending_orders(db: Session, older_than_minutes: int | None = No
         )
         .options(*ORDER_LOAD)
     ).all()
-    # Partly paid (a big order paid in parts): keep it open for the rest.
-    stale = [o for o in stale if amount_paid(o) == 0]
+    # Paid after all, with the browser closed before it could say so? Ask Razorpay first.
+    from app.services import payments
+
+    for order in stale:
+        payments.reconcile(db, order)
+    # Paid, or partly paid (a big order paid in parts): keep it.
+    stale = [o for o in stale if o.status in (OrderStatus.PENDING_PAYMENT, OrderStatus.PAYMENT_FAILED) and amount_paid(o) == 0]
     for order in stale:
         transition(db, order, OrderStatus.CANCELLED, commit=False)
     db.commit()

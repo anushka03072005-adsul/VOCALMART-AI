@@ -21,6 +21,12 @@ class FakeGateway:
         self.calls += 1
         return {"id": f"order_fake{self.calls}", "amount": amount_paise, "currency": currency}
 
+    # What Razorpay reports for each of its orders (for reconciliation).
+    attempts: dict = {}
+
+    def order_payments(self, provider_order_id):
+        return self.attempts.get(provider_order_id, [])
+
 
 @pytest.fixture()
 def razorpay(monkeypatch):
@@ -235,3 +241,34 @@ def test_database_outage_is_a_clear_503(client):
     finally:
         app.dependency_overrides[get_db] = saved
     assert r.status_code == 503 and "try again" in r.json()["detail"]
+
+
+def test_payment_with_browser_closed_is_found_by_asking_razorpay(client, db, razorpay, placed_order):
+    h, order = placed_order
+    co = client.post("/api/payments/razorpay/order", headers=h, json={"order_number": order["order_number"]}).json()
+    # Nothing paid yet: the order stays unpaid.
+    assert client.get(f"/api/orders/{order['order_number']}", headers=h).json()["status"] == "PENDING_PAYMENT"
+    # The shopper paid, then closed the browser before the page could confirm it.
+    razorpay.attempts = {co["razorpay_order_id"]: [
+        {"id": "pay_failed1", "status": "failed"},
+        {"id": "pay_closed1", "status": "captured"},
+    ]}
+    r = client.get(f"/api/orders/{order['order_number']}", headers=h).json()
+    assert r["status"] == "PAID"
+    assert r["payments"][0]["provider_payment_id"] == "pay_closed1"
+
+
+def test_expiry_keeps_orders_paid_with_the_browser_closed(client, db, razorpay, placed_order):
+    import datetime
+
+    from app.services.orders import cancel_stale_pending_orders
+
+    h, order = placed_order
+    co = client.post("/api/payments/razorpay/order", headers=h, json={"order_number": order["order_number"]}).json()
+    razorpay.attempts = {co["razorpay_order_id"]: [{"id": "pay_late", "status": "captured"}]}
+    db.query(Order).filter_by(order_number=order["order_number"]).update(
+        {"created_at": Order.created_at - datetime.timedelta(days=1)}
+    )
+    db.commit()
+    assert cancel_stale_pending_orders(db) == 0
+    assert client.get(f"/api/orders/{order['order_number']}", headers=h).json()["status"] == "PAID"

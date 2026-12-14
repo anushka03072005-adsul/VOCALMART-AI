@@ -87,6 +87,15 @@ class RazorpayGateway:
         except (razorpay.errors.ServerError, OSError) as e:
             raise GatewayUnavailable("Couldn't reach Razorpay. Please try again in a moment.") from e
 
+    def order_payments(self, provider_order_id: str) -> list[dict]:
+        """The payment attempts Razorpay has for one of its orders."""
+        if not (settings.razorpay_key_id and settings.razorpay_key_secret):
+            return []
+        import razorpay
+
+        client = razorpay.Client(auth=(settings.razorpay_key_id, settings.razorpay_key_secret))
+        return client.order.payments(provider_order_id).get("items", [])
+
 
 gateway = RazorpayGateway()
 
@@ -176,6 +185,28 @@ def mark_failed(db: Session, payment: Payment, reason: str | None, raw: dict | N
         order_service.transition(db, payment.order, OrderStatus.PAYMENT_FAILED, commit=False)
     db.commit()
     return payment
+
+
+def reconcile(db: Session, order: Order) -> Order:
+    """Ask Razorpay about open payments for an unpaid order.
+
+    The page confirms a payment when Razorpay's window reports success; if the
+    shopper closed the browser first (and no webhook can reach this server, as on
+    a laptop), the money is taken but the order would stay unpaid. This catches it.
+    """
+    if order.status not in PAYABLE:
+        return order
+    for payment in [p for p in order.payments if p.status == PaymentStatus.CREATED]:
+        try:
+            attempts = gateway.order_payments(payment.provider_order_id)
+        except Exception:  # Razorpay unreachable: try again next time
+            log.warning("Couldn't check Razorpay order %s", payment.provider_order_id, exc_info=True)
+            continue
+        captured = next((a for a in attempts if a.get("status") == "captured"), None)
+        if captured:
+            log.info("Payment %s for order %s found by reconciliation", captured.get("id"), order.order_number)
+            mark_captured(db, payment, captured.get("id") or "", raw={"reconciled": captured})
+    return order
 
 
 def verify_checkout(db: Session, user: User, rp_order_id: str, rp_payment_id: str, signature: str) -> Order:
