@@ -14,15 +14,24 @@ declare global {
   }
 }
 
-function loadScript(): Promise<void> {
+let loading: Promise<void> | null = null;
+
+/** Load Razorpay's script once; call early (e.g. when a Pay button appears) so the window opens at once. */
+export function loadScript(): Promise<void> {
   if (window.Razorpay) return Promise.resolve();
-  return new Promise((resolve, reject) => {
+  if (loading) return loading;
+  loading = new Promise<void>((resolve, reject) => {
     const s = document.createElement("script");
     s.src = "https://checkout.razorpay.com/v1/checkout.js";
     s.onload = () => resolve();
-    s.onerror = () => reject(new Error("Could not load the payment window. Check your connection."));
+    s.async = true;
+    s.onerror = () => {
+      loading = null; // allow a retry
+      reject(new Error("Could not load the payment window. Check your connection."));
+    };
     document.body.appendChild(s);
   });
+  return loading;
 }
 
 /** Opens Razorpay Checkout; resolves with the signed result, rejects if dismissed or failed. */
@@ -35,7 +44,10 @@ export async function openRazorpay(checkout: RazorpayCheckout): Promise<Razorpay
       currency: checkout.currency,
       order_id: checkout.razorpay_order_id,
       name: "VocaMart",
-      description: `Order ${checkout.order_number}`,
+      description:
+        checkout.parts > 1
+          ? `Order ${checkout.order_number}, payment ${checkout.part} of ${checkout.parts}`
+          : `Order ${checkout.order_number}`,
       prefill: { name: checkout.name, email: checkout.email },
       handler: (res: RazorpaySuccess) => resolve(res),
       modal: { ondismiss: () => reject(new Error("Payment window closed before payment was completed.")) },

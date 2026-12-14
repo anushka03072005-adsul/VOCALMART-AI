@@ -32,15 +32,11 @@ class PaymentsNotConfigured(PaymentError):
 
 
 class PaymentRejected(PaymentError):
-    """Razorpay refused to start the payment (e.g. the amount is over its limit)."""
+    """Razorpay refused to start the payment."""
 
 
 class GatewayUnavailable(PaymentError):
     """Razorpay couldn't be reached."""
-
-
-# Razorpay's largest single payment unless the account has a higher limit.
-MAX_ONLINE_PAYMENT_RUPEES = 500_000
 
 
 def to_paise(amount: Decimal) -> int:
@@ -84,8 +80,8 @@ class RazorpayGateway:
         except razorpay.errors.BadRequestError as e:
             if "maximum amount" in str(e).lower():
                 raise PaymentRejected(
-                    f"Online payment is limited to {MAX_ONLINE_PAYMENT_RUPEES:,} rupees per order. "
-                    "Please choose cash on delivery, or place smaller orders."
+                    "Razorpay refused the amount as over this account's limit. "
+                    "Set RAZORPAY_MAX_PAYMENT in backend/.env to the account's limit."
                 ) from e
             raise PaymentRejected(f"Razorpay couldn't start this payment: {e}") from e
         except (razorpay.errors.ServerError, OSError) as e:
@@ -95,18 +91,31 @@ class RazorpayGateway:
 gateway = RazorpayGateway()
 
 
+def parts_for(order: Order) -> tuple[int, int]:
+    """(this part, all parts) of an order paid in parts of at most the Razorpay limit."""
+    limit = Decimal(settings.razorpay_max_payment)
+    total_parts = max(1, int((order.total / limit).to_integral_value(rounding="ROUND_CEILING")))
+    paid_parts = sum(1 for p in order.payments if p.status == PaymentStatus.CAPTURED)
+    return min(paid_parts + 1, total_parts), total_parts
+
+
 def start_payment(db: Session, user: User, order: Order) -> tuple[Payment, Order]:
     if order.status not in PAYABLE:
         raise PaymentError(f"Order is {order.status.value} and cannot be paid")
+    # Big orders are paid in parts: this part is what's left, up to Razorpay's limit.
+    remaining = order.total - order_service.amount_paid(order)
+    if remaining <= 0:
+        raise PaymentError("This order is already paid")
+    amount = min(remaining, Decimal(settings.razorpay_max_payment))
     # Reuse an open Razorpay order for the same amount instead of creating duplicates.
     existing = next(
-        (p for p in order.payments if p.status == PaymentStatus.CREATED and p.amount == order.total),
+        (p for p in order.payments if p.status == PaymentStatus.CREATED and p.amount == amount),
         None,
     )
     if existing:
         return existing, order
     rp_order = gateway.create_order(
-        to_paise(order.total),
+        to_paise(amount),
         order.currency,
         receipt=order.order_number,
         notes={"order_number": order.order_number, "user_id": str(user.id)},
@@ -115,7 +124,7 @@ def start_payment(db: Session, user: User, order: Order) -> tuple[Payment, Order
         order_id=order.id,
         provider="razorpay",
         provider_order_id=rp_order["id"],
-        amount=order.total,
+        amount=amount,
         currency=order.currency,
         status=PaymentStatus.CREATED,
     )
@@ -141,8 +150,13 @@ def mark_captured(db: Session, payment: Payment, provider_payment_id: str, raw: 
     if raw is not None:
         payment.raw_event = raw
     order = payment.order
-    if order.status in PAYABLE:
+    db.flush()
+    fully_paid = order_service.amount_paid(order) >= order.total
+    if order.status in PAYABLE and fully_paid:
         order_service.transition(db, order, OrderStatus.PAID, commit=False)
+    elif order.status == OrderStatus.PAYMENT_FAILED:
+        # A part went through after an earlier failure: the rest is still to pay.
+        order_service.transition(db, order, OrderStatus.PENDING_PAYMENT, commit=False)
     elif order.status == OrderStatus.CANCELLED:
         # Money arrived after the order expired: keep the record and flag for refund.
         payment.failure_reason = "Order was cancelled before payment completed; refund required"

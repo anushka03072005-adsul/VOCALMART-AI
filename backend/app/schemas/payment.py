@@ -13,6 +13,9 @@ class RazorpayCheckoutOut(BaseModel):
     order_number: str
     name: str
     email: str
+    part: int = Field(default=1, description="Which part of the order this payment is")
+    parts: int = Field(default=1, description="How many payments the order needs (Razorpay limits each one)")
+    order_total: int = Field(default=0, description="Whole order, in paise")
 
 
 class VerifyPaymentRequest(BaseModel):

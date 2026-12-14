@@ -184,6 +184,11 @@ export interface RazorpayCheckout {
   order_number: string;
   name: string;
   email: string;
+  /** Big orders are paid in parts (Razorpay limits each payment): which part, of how many. */
+  part: number;
+  parts: number;
+  /** The whole order, in paise. */
+  order_total: number;
 }
 
 export interface VoiceProduct {

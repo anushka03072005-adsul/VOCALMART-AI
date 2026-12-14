@@ -10,10 +10,6 @@ from app.models import Address, Cart, Order, OrderItem, OrderStatus, PaymentMeth
 from app.services.cart import shipping_fee_for
 
 
-# Razorpay's largest single payment unless the account has a higher limit.
-ONLINE_PAYMENT_LIMIT = Decimal("500000")
-
-
 class OrderError(ValueError):
     pass
 
@@ -21,7 +17,7 @@ class OrderError(ValueError):
 S = OrderStatus
 ALLOWED_TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
     S.PENDING_PAYMENT: {S.PAID, S.PAYMENT_FAILED, S.CANCELLED},
-    S.PAYMENT_FAILED: {S.PAID, S.CANCELLED},
+    S.PAYMENT_FAILED: {S.PAID, S.PENDING_PAYMENT, S.CANCELLED},
     S.PAID: {S.PROCESSING, S.CANCELLED},
     S.PROCESSING: {S.SHIPPED, S.CANCELLED},
     S.SHIPPED: {S.DELIVERED},
@@ -132,13 +128,6 @@ def checkout(
     order.subtotal = subtotal
     order.shipping_fee = shipping_fee_for(subtotal)
     order.total = subtotal + order.shipping_fee
-    # Razorpay won't take more than this in one payment: say so now, not at "Pay".
-    if payment_method == PaymentMethod.ONLINE and order.total > ONLINE_PAYMENT_LIMIT:
-        db.rollback()
-        raise OrderError(
-            f"Online payment is limited to {ONLINE_PAYMENT_LIMIT:,} rupees per order and this order is "
-            f"{order.total:,.0f} rupees. Please choose cash on delivery, or remove some items."
-        )
     db.add(order)
     cart.items.clear()
     db.commit()
@@ -176,7 +165,19 @@ def transition(db: Session, order: Order, new_status: OrderStatus, commit: bool 
     return order
 
 
+def amount_paid(order: Order) -> Decimal:
+    """What has been paid online so far (big orders are paid in parts)."""
+    from app.models.payment import PaymentStatus
+
+    return sum((p.amount for p in order.payments if p.status == PaymentStatus.CAPTURED), Decimal("0.00"))
+
+
 def cancel_by_customer(db: Session, order: Order) -> Order:
+    if amount_paid(order) > 0 and order.status in (OrderStatus.PENDING_PAYMENT, OrderStatus.PAYMENT_FAILED):
+        raise OrderError(
+            "Part of this order is already paid, so it can't be cancelled online. "
+            "Pay the rest, or contact support for a refund."
+        )
     # Cash-on-delivery orders can be cancelled until they ship.
     cod_unshipped = order.payment_method == PaymentMethod.COD and order.status == OrderStatus.PROCESSING
     if order.status not in CUSTOMER_CANCELLABLE and not cod_unshipped:
@@ -200,6 +201,8 @@ def cancel_stale_pending_orders(db: Session, older_than_minutes: int | None = No
         )
         .options(*ORDER_LOAD)
     ).all()
+    # Partly paid (a big order paid in parts): keep it open for the rest.
+    stale = [o for o in stale if amount_paid(o) == 0]
     for order in stale:
         transition(db, order, OrderStatus.CANCELLED, commit=False)
     db.commit()

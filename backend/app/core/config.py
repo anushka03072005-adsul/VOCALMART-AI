@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     razorpay_key_id: str | None = None
     razorpay_key_secret: str | None = None
     razorpay_webhook_secret: str | None = None
+    # Razorpay's largest single payment (5 lakh unless the account has a higher
+    # limit). Bigger orders are paid in parts of at most this much.
+    razorpay_max_payment: int = 500_000
 
     # AI / ML
     whisper_model: str = "openai/whisper-base"
