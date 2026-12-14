@@ -46,7 +46,7 @@ python -m app.db.seed.products
 python -m app.cli create-admin --email you@example.com --name "Your Name"
 python -m app.ml.intent.train              # ~1 minute; also trained automatically on first use
 python -m app.cli index-embeddings         # semantic search vectors
-uvicorn app.main:app --reload              # http://localhost:8000/docs
+uvicorn app.main:app --reload --port 8001  # http://localhost:8001/docs
 
 # 3. Background worker (another terminal, in backend/)
 celery -A app.worker worker --loglevel=info --pool=solo   # --pool=solo is for Windows

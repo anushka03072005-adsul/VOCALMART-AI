@@ -3,7 +3,7 @@ import path from "node:path";
 import type { NextConfig } from "next";
 
 // 127.0.0.1 rather than localhost: Node tries IPv6 (::1) first, and uvicorn listens on IPv4.
-const backendUrl = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
+const backendUrl = process.env.BACKEND_URL ?? "http://127.0.0.1:8001";
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },

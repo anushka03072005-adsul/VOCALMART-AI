@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
+const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8001";
 
 // Catalog data is public and changes rarely, so keep responses for a short
 // while: pages render without waiting on the backend for every visit.

@@ -103,6 +103,8 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
   const langRef = useRef<Lang>(prefs.language);
   const m = useCallback(() => messages(langRef.current), []);
   const money = useCallback((amount: string | number) => sayPrice(amount, langRef.current), []);
+  // The command handler, for dialogs defined before it.
+  const understandRef = useRef<(raw: string, spoken?: string) => Promise<void>>(async () => {});
   // Set when the browser can't listen in the chosen language and we listen in another.
   const fallbackFrom = useRef<Lang | null>(null);
   // Shop words from the catalog, for choosing between the recogniser's guesses.
@@ -577,11 +579,12 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
       dialog.current = {
         name: "language",
         help: messages(langRef.current).languageMenu,
-        handle: (t, raw) => {
-          const lang = languageRequest(raw) ?? languageRequest(t);
-          if (!lang) return false;
+        handle: async (t, raw) => {
           dialog.current = null;
-          setLanguage(lang);
+          const lang = languageRequest(raw) ?? languageRequest(t);
+          if (lang) setLanguage(lang);
+          // Not a language: they've started shopping, so carry on in the current one.
+          else await understandRef.current(t, raw);
           return true;
         },
       };
@@ -754,6 +757,10 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
     },
     [askLanguage, askServer, currentList, describe, describePage, go, m, money, openProduct, readOrders, readResults, say, setLanguage, setStatus, startCheckout],
   );
+
+  useEffect(() => {
+    understandRef.current = understand;
+  }, [understand]);
 
   const heard = useCallback(
     async (raw: string, typed = false) => {
@@ -1061,8 +1068,11 @@ export function AssistantProvider({ children }: { children: React.ReactNode }) {
         } else {
           await startServerEngine();
         }
-        // First time: ask which language to talk in. After that, greet in it.
-        if (lang || deps.current.prefs.languageChosen) say(m().greeting(name));
+        // Ask which language to talk in, once per visit, unless it was just picked
+        // on the welcome screen.
+        const asked = sessionStorage.getItem("vocamart:language-asked") === "1";
+        sessionStorage.setItem("vocamart:language-asked", "1");
+        if (lang || asked) say(m().greeting(name));
         else askLanguage(true);
       } catch {
         wantListening.current = false;

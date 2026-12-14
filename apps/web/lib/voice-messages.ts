@@ -11,8 +11,10 @@ type Messages = Record<keyof typeof en, Msg>;
 const en = {
   greeting: (name: string | null) =>
     `${name ? `Welcome back, ${name}.` : "Welcome to VocaMart."} I'm listening. Tell me what you're looking for, like: show me shoes under 3000. Say help any time to hear what you can say.`,
+  // Read by an English voice, so the Hindi and Marathi hints are in English letters.
   chooseLanguage:
-    "Welcome to VocaMart. Which language would you like to talk in? Say English, Hindi or Marathi. हिंदी के लिए हिंदी बोलिए। मराठीसाठी मराठी म्हणा.",
+    "Welcome to VocaMart. Which language would you like to talk in: English, Hindi, or Marathi? Please say the name of the language. " +
+    "Hindi ke liye, Hindi boliye. Marathi saathi, Marathi mhana.",
   languageSet: "Okay, let's talk in English. Tell me what you're looking for. Say help to hear what you can say.",
   languageMenu: "You can talk to me in English, Hindi or Marathi. Which one would you like?",
   help:
