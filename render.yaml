@@ -1,11 +1,19 @@
-# Render blueprint for the backend (the Next.js app deploys to Vercel).
-# Secrets marked sync: false are entered in the Render dashboard.
+# Render blueprint: VocaMart on Render's free plan (website + API).
+# The database is a free Neon Postgres (Render's free Postgres is deleted after
+# 30 days). Step-by-step guide: docs/deploy-free.md
+#
+# Values marked sync: false are typed into the Render dashboard when the
+# blueprint is created; they are never stored in this file.
+
 services:
+  # ---- The API (FastAPI)
   - type: web
     name: vocamart-api
     runtime: docker
+    plan: free
+    region: singapore
     rootDir: backend
-    plan: standard  # ML models need more than the free tier's memory
+    dockerfilePath: ./Dockerfile.free
     healthCheckPath: /health/ready
     envVars:
       - key: ENVIRONMENT
@@ -13,47 +21,43 @@ services:
       - key: SESSION_COOKIE_SECURE
         value: "true"
       - key: DATABASE_URL
-        sync: false  # postgresql+psycopg://... from a Postgres with the pgvector extension
-      - key: REDIS_URL
-        fromService: { type: redis, name: vocamart-redis, property: connectionString }
+        sync: false # Neon connection string (postgresql://...?sslmode=require)
       - key: CORS_ORIGINS
-        sync: false  # e.g. https://vocamart.vercel.app
+        sync: false # the website's address, e.g. https://vocamart-web.onrender.com
       - key: RAZORPAY_KEY_ID
-        sync: false
+        sync: false # rzp_test_... (test mode)
       - key: RAZORPAY_KEY_SECRET
         sync: false
-      - key: RAZORPAY_WEBHOOK_SECRET
-        sync: false
-      - key: CLOUDINARY_CLOUD_NAME
-        sync: false
-      - key: CLOUDINARY_API_KEY
-        sync: false
-      - key: CLOUDINARY_API_SECRET
-        sync: false
-      - key: SENTRY_DSN
-        sync: false
+      # No Redis or worker on the free plan: rate limits are kept in memory,
+      # and the API itself cancels unpaid orders past their payment window.
+      - key: ENQUEUE_TASKS
+        value: "false"
+      - key: EXPIRE_ORDERS_IN_APP
+        value: "true"
+      - key: REDIS_URL
+        value: "redis://localhost:1/0"
+      # Loads the 184-product store catalog the first time (empty database only).
+      - key: SEED_STORE
+        value: "true"
       - key: WEB_CONCURRENCY
         value: "1"
       - key: PRELOAD_MODELS
-        value: "true"
+        value: "false"
 
-  - type: worker
-    name: vocamart-worker
-    runtime: docker
-    rootDir: backend
-    plan: standard
-    dockerCommand: celery -A app.worker worker --loglevel=info --concurrency=1 -B
+  # ---- The website (Next.js)
+  - type: web
+    name: vocamart-web
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: apps/web
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /
     envVars:
-      - key: ENVIRONMENT
-        value: production
-      - key: SESSION_COOKIE_SECURE
-        value: "true"
-      - key: DATABASE_URL
-        sync: false
-      - key: REDIS_URL
-        fromService: { type: redis, name: vocamart-redis, property: connectionString }
-
-  - type: redis
-    name: vocamart-redis
-    plan: starter
-    ipAllowList: []
+      - key: NODE_VERSION
+        value: "22"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: BACKEND_URL
+        sync: false # the API's address, e.g. https://vocamart-api.onrender.com

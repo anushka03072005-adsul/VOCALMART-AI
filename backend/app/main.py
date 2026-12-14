@@ -52,6 +52,24 @@ def _warm_up() -> None:
         log.warning("Couldn't preload the intent model; it will load on first use", exc_info=True)
 
 
+def _expire_orders_forever(every_seconds: int = 300) -> None:
+    """Cancel unpaid orders past their payment window (instead of a separate worker)."""
+    import time
+
+    from app.db.database import SessionLocal
+    from app.services.orders import cancel_stale_pending_orders
+
+    while True:
+        time.sleep(every_seconds)
+        try:
+            with SessionLocal() as db:
+                count = cancel_stale_pending_orders(db)
+            if count:
+                log.info("Cancelled %d unpaid orders past their payment window", count)
+        except Exception:
+            log.warning("Expiring unpaid orders failed; will retry", exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     problems = settings.production_problems()
@@ -65,6 +83,8 @@ async def lifespan(_: FastAPI):
         # In the background, so start-up isn't delayed but the first visitor
         # doesn't pay for it either.
         threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
+    if settings.expire_orders_in_app:
+        threading.Thread(target=_expire_orders_forever, name="expire-orders", daemon=True).start()
     yield
 
 

@@ -4,6 +4,10 @@
 # the ML models, so keep it at 1 on small machines when voice/AI is enabled.
 set -e
 alembic upgrade head
+# First deploy on an empty database: load the store catalog.
+if [ "${SEED_STORE:-false}" = "true" ]; then
+  python -m app.db.seed.store --if-empty
+fi
 
 WORKERS="${WEB_CONCURRENCY:-1}"
 EXTRA=""

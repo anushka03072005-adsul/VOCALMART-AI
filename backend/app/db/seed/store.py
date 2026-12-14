@@ -5,6 +5,7 @@ priced in rupees. Photos are served from DummyJSON's CDN.
 
     python -m app.db.seed.store            # add or update the store catalog
     python -m app.db.seed.store --replace  # also hide every other product
+    python -m app.db.seed.store --if-empty # only when there are no products yet (first deploy)
 
 Hidden products are unpublished, not deleted, because orders may refer to them.
 """
@@ -137,6 +138,9 @@ def seed_store(db, replace: bool = False) -> tuple[int, int]:
 def main() -> None:
     replace = "--replace" in sys.argv
     with SessionLocal() as db:
+        if "--if-empty" in sys.argv and db.scalar(select(Product.id).limit(1)) is not None:
+            print("Store catalog: products already present, nothing to do.")
+            return
         created, hidden = seed_store(db, replace=replace)
         print(f"Store catalog: {created} new products, {len(load()['products'])} in the store, {hidden} older products hidden.")
 

@@ -1,3 +1,4 @@
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,6 +14,9 @@ class Settings(BaseSettings):
 
     # Background jobs: set false to skip queueing (e.g. tests, or no worker running).
     enqueue_tasks: bool = True
+    # Without a separate worker (free hosting), the API itself cancels unpaid
+    # orders past their payment window, every few minutes.
+    expire_orders_in_app: bool = False
 
     # Rate limiting (requests per window, per client IP)
     rate_limit_enabled: bool = True
@@ -70,6 +74,15 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg_driver(cls, url: str) -> str:
+        """Accept the plain postgres:// URLs hosts like Neon give out."""
+        for prefix in ("postgres://", "postgresql://"):
+            if url.startswith(prefix):
+                return "postgresql+psycopg://" + url[len(prefix):]
+        return url
 
     @property
     def is_production(self) -> bool:
