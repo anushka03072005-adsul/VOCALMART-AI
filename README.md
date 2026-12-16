@@ -11,7 +11,7 @@ An accessible, voice-enabled online store. Customers can shop with a keyboard, a
 | AI | MiniLM embeddings (semantic search), CLIP + OpenCV (attribute prediction), Flan-T5 (descriptions) |
 | Jobs | Celery + Redis |
 | Services | Cloudinary (images), Razorpay (payments) |
-| Deployment | Docker, Vercel (web), Render (API) |
+| Deployment | Docker; free hosting on Render (web + API) and Neon (Postgres) |
 
 ## Architecture
 
@@ -145,9 +145,9 @@ CI (`.github/workflows/ci.yml`) runs the backend tests and `alembic check` (whic
 
 ## Deployment
 
-**Backend on Render:** [`render.yaml`](render.yaml) defines the API, a Celery worker (with beat) and Redis. Use a Postgres that supports the `vector` extension; the migration enables it. Set the secrets in the Render dashboard. The ML models need a plan with at least 2 GB of RAM.
+**Free hosting (Render + Neon):** follow [docs/deploy-free.md](docs/deploy-free.md). [`render.yaml`](render.yaml) runs the website and the API on Render's free plan (Singapore); the database is a free Neon Postgres with `vector`. The free API image ([`backend/Dockerfile.free`](backend/Dockerfile.free)) leaves out PyTorch: voice works through the browser's speech recognition, and the API itself expires unpaid orders instead of a Celery worker. A GitHub Actions job keeps both services awake during the day.
 
-**Frontend on Vercel:** import `apps/web` and set `BACKEND_URL` to the Render API URL. The rewrite proxies `/api`, so cookies stay first-party.
+**Bigger servers:** `backend/Dockerfile` includes the full AI stack (Whisper, image analysis, semantic search) and needs at least 2 GB of RAM, plus Redis and a Celery worker (`celery -A app.worker worker -B`). The website's `/api` rewrite proxies to `BACKEND_URL`, so cookies stay first-party.
 
 ## Monitoring
 

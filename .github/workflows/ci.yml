@@ -78,6 +78,25 @@ jobs:
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Build backend image for free hosting
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          file: backend/Dockerfile.free
+          tags: vocamart-api-free
+          load: true
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Free image understands voice commands without PyTorch
+        run: |
+          docker run --rm vocamart-api-free python -c "
+          import importlib.util as u
+          assert u.find_spec('torch') is None, 'torch should not be installed'
+          import app.main
+          from app.ml.intent.predictor import get_predictor
+          print(get_predictor().predict('show me phones under 20000').intent)
+          "
       - name: Build web image
         uses: docker/build-push-action@v7
         with:
